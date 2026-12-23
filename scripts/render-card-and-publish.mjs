@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 
 const CARD_BASE_URL = "https://dawn-postbox.awwr502.workers.dev/card.html";
@@ -40,6 +41,54 @@ async function fetchDailyDraft(workerUrl, adminSecret) {
   return { postDate: data.date, draft: data.draft };
 }
 
+function listAudioTracks() {
+  const audioDir = path.resolve(process.cwd(), "assets", "audio");
+  if (!fs.existsSync(audioDir)) {
+    return [];
+  }
+  return fs
+    .readdirSync(audioDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && !entry.name.startsWith(".") && /\.mp3$/i.test(entry.name))
+    .map((entry) => path.join(audioDir, entry.name))
+    .sort((a, b) => a.localeCompare(b, "en"));
+}
+
+function pickAudioByDate(tracks, postDate) {
+  if (!tracks || tracks.length === 0) return null;
+  const epochMs = Date.parse(`${postDate}T00:00:00Z`);
+  const dayNum = Number.isFinite(epochMs) ? Math.floor(epochMs / 86400000) : 0;
+  return tracks[Math.abs(dayNum) % tracks.length];
+}
+
+function buildReelsMp4(pngPath, mp3Path, mp4Path) {
+  const ffmpegArgs = [
+    "-y",
+    "-loop", "1",
+    "-framerate", "30",
+    "-t", "12",
+    "-i", pngPath,
+    "-stream_loop", "-1",
+    "-t", "12",
+    "-i", mp3Path,
+    "-filter_complex",
+    "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#141b2d,fade=t=in:st=0:d=0.8,fade=t=out:st=11.2:d=0.8,format=yuv420p[v];[1:a]volume=-3dB,afade=t=in:st=0:d=1,afade=t=out:st=10.5:d=1.5[a]",
+    "-map", "[v]",
+    "-map", "[a]",
+    "-c:v", "libx264",
+    "-tune", "stillimage",
+    "-r", "30",
+    "-g", "60",
+    "-c:a", "aac",
+    "-b:a", "128k",
+    "-ar", "44100",
+    "-ac", "2",
+    "-movflags", "+faststart",
+    "-t", "12",
+    mp4Path
+  ];
+  execFileSync("ffmpeg", ffmpegArgs, { stdio: "inherit" });
+}
+
 async function runRenderMode() {
   const { workerUrl, adminSecret } = getWorkerConfig();
   const { postDate, draft } = await fetchDailyDraft(workerUrl, adminSecret);
@@ -53,8 +102,15 @@ async function runRenderMode() {
   });
   const targetUrl = `${CARD_BASE_URL}?${params.toString()}`;
 
-  const cardAspect = String(process.env.CARD_ASPECT || "4:5").trim();
+  const tracks = listAudioTracks();
+  const selectedMp3 = pickAudioByDate(tracks, postDate);
+  const cardAspect = selectedMp3 ? String(process.env.CARD_ASPECT || "9:16").trim() : "4:5";
   const feedStyle = String(process.env.FEED_STYLE || "fit").trim();
+
+  const outDir = path.resolve(process.cwd(), "generated-cards");
+  fs.mkdirSync(outDir, { recursive: true });
+  const pngPath = path.join(outDir, `${postDate}.png`);
+  const mp4Path = path.join(outDir, `${postDate}.mp4`);
 
   const browser = await chromium.launch({ headless: true });
   try {
@@ -77,12 +133,11 @@ async function runRenderMode() {
           throw new Error("story-canvas 요소를 찾을 수 없습니다.");
         }
 
-        // 9:16 원본(1080x1920) 그대로 추출
         if (aspect === "9:16") {
           return srcCanvas.toDataURL("image/png");
         }
 
-        // Instagram Feed API 필수 비율 4:5 (1080x1350) 대응
+        // MP3 미보유로 IMAGE 폴백 시 피드 비율 4:5 (1080x1350) 대응
         const outW = 1080;
         const outH = 1350;
         const outCanvas = document.createElement("canvas");
@@ -91,10 +146,8 @@ async function runRenderMode() {
         const octx = outCanvas.getContext("2d");
 
         if (style === "crop") {
-          // 중앙 크림 카드 영역 중심 크롭
           octx.drawImage(srcCanvas, 0, 246, 1080, 1350, 0, 0, outW, outH);
         } else {
-          // fit: 전체 1080x1920 카드를 손실 없이 1080x1350 남색 배경 중앙에 맞춤 배치
           const bg = octx.createLinearGradient(0, 0, 0, outH);
           bg.addColorStop(0, "#141b2d");
           bg.addColorStop(1, "#202a42");
@@ -113,18 +166,31 @@ async function runRenderMode() {
     );
 
     const base64Body = dataUrl.replace(/^data:image\/png;base64,/, "");
-    const outDir = path.resolve(process.cwd(), "generated-cards");
-    fs.mkdirSync(outDir, { recursive: true });
-    const outPath = path.join(outDir, `${postDate}.png`);
-    fs.writeFileSync(outPath, Buffer.from(base64Body, "base64"));
-
-    console.log(`Saved card PNG: ${outPath} (aspect=${cardAspect}, style=${feedStyle})`);
-
-    if (process.env.GITHUB_OUTPUT) {
-      fs.appendFileSync(process.env.GITHUB_OUTPUT, `post_date=${postDate}\n`);
-    }
+    fs.writeFileSync(pngPath, Buffer.from(base64Body, "base64"));
+    console.log(`Saved card PNG: ${pngPath} (aspect=${cardAspect})`);
   } finally {
     await browser.close();
+  }
+
+  let outputMediaType = "IMAGE";
+  if (selectedMp3) {
+    console.log(`Selected audio track: ${path.basename(selectedMp3)}`);
+    buildReelsMp4(pngPath, selectedMp3, mp4Path);
+    if (fs.existsSync(pngPath)) {
+      fs.unlinkSync(pngPath);
+    }
+    outputMediaType = "REELS";
+    console.log(`Generated Reels MP4: ${mp4Path}`);
+  } else {
+    if (fs.existsSync(mp4Path)) {
+      fs.unlinkSync(mp4Path);
+    }
+    console.log("assets/audio/에 .mp3 파일이 없어 PNG IMAGE 모드로 폴백합니다.");
+  }
+
+  if (process.env.GITHUB_OUTPUT) {
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `post_date=${postDate}\n`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `media_type=${outputMediaType}\n`);
   }
 }
 
