@@ -71,7 +71,7 @@ function buildReelsMp4(pngPath, mp3Path, mp4Path) {
     "-t", "12",
     "-i", mp3Path,
     "-filter_complex",
-    "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#141b2d,fade=t=in:st=0:d=0.8,fade=t=out:st=11.2:d=0.8,format=yuv420p[v];[1:a]volume=-3dB,afade=t=in:st=0:d=1,afade=t=out:st=10.5:d=1.5[a]",
+    "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#141b2d,fade=t=out:st=11.2:d=0.8,format=yuv420p[v];[1:a]volume=-3dB,afade=t=in:st=0:d=1,afade=t=out:st=10.5:d=1.5[a]",
     "-map", "[v]",
     "-map", "[a]",
     "-c:v", "libx264",
