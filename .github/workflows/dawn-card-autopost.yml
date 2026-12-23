@@ -57,11 +57,24 @@ jobs:
             echo "No new card PNG changes to commit."
           fi
 
-      - name: Publish Instagram post with raw PNG URL
+      - name: Publish Instagram post with raw card media URL
         env:
           AUTOPOST_WORKER_URL: ${{ secrets.AUTOPOST_WORKER_URL }}
           AUTOPOST_ADMIN_SECRET: ${{ secrets.AUTOPOST_ADMIN_SECRET }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
           POST_DATE: ${{ steps.render.outputs.post_date }}
+          MEDIA_TYPE: ${{ steps.render.outputs.media_type }}
         run: node scripts/render-card-and-publish.mjs --mode=publish
+
+      - name: Upload YouTube Shorts from daily MP4
+        if: steps.render.outputs.media_type == 'REELS'
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          AUTOPOST_WORKER_URL: ${{ secrets.AUTOPOST_WORKER_URL }}
+          AUTOPOST_ADMIN_SECRET: ${{ secrets.AUTOPOST_ADMIN_SECRET }}
+          POST_DATE: ${{ steps.render.outputs.post_date }}
+          YT_PRIVACY_STATUS: 'public'
+        run: node scripts/upload-youtube-shorts.mjs
