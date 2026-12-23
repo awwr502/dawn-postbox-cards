@@ -27,6 +27,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fonts-noto-cjk fonts-nanum
 
+      - name: Install ffmpeg
+        run: command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+
       - name: Install Playwright Chromium
         run: |
           npm install --no-save playwright
@@ -37,7 +40,7 @@ jobs:
         env:
           AUTOPOST_WORKER_URL: ${{ secrets.AUTOPOST_WORKER_URL }}
           AUTOPOST_ADMIN_SECRET: ${{ secrets.AUTOPOST_ADMIN_SECRET }}
-          CARD_ASPECT: '4:5'
+          CARD_ASPECT: '9:16'
           FEED_STYLE: 'fit'
         run: node scripts/render-card-and-publish.mjs --mode=render
 
