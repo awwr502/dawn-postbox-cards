@@ -216,8 +216,21 @@ async function runPublishMode() {
     throw new Error("GITHUB_REPOSITORY 또는 POST_DATE 환경변수가 비어 있습니다.");
   }
 
-  const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/generated-cards/${postDate}.png`;
+  const mediaType = String(process.env.MEDIA_TYPE || "").trim().toUpperCase();
+  const isReels =
+    mediaType === "REELS"
+      ? true
+      : mediaType === "IMAGE"
+        ? false
+        : fs.existsSync(path.resolve(process.cwd(), "generated-cards", `${postDate}.mp4`));
+  const ext = isReels ? "mp4" : "png";
+
+  const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/generated-cards/${postDate}.${ext}`;
   await waitForPublicRawUrl(rawUrl);
+
+  const payload = isReels
+    ? { channel: "instagram", slot: "daily", media_type: "REELS", video_url: rawUrl }
+    : { channel: "instagram", slot: "daily", media_type: "IMAGE", image_url: rawUrl };
 
   const resp = await fetch(`${workerUrl}/admin/publish`, {
     method: "POST",
@@ -225,11 +238,7 @@ async function runPublishMode() {
       "Authorization": `Bearer ${adminSecret}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({
-      channel: "instagram",
-      slot: "daily",
-      image_url: rawUrl
-    })
+    body: JSON.stringify(payload)
   });
 
   const data = await resp.json().catch(() => ({}));
