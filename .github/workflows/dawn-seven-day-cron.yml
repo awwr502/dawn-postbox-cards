@@ -1,0 +1,24 @@
+name: Dawn Postbox 7-Day Night Letter Cron
+
+on:
+  schedule:
+    # UTC 14:05 = KST 23:05 (정각 혼잡 지연을 피한 매일 밤 발송)
+    - cron: '5 14 * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-seven-day-letters:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger Worker 7-day letter cron endpoint
+        env:
+          DAWN_POSTBOX_ADMIN_SECRET: ${{ secrets.DAWN_POSTBOX_ADMIN_SECRET }}
+        run: |
+          if [ -z "$DAWN_POSTBOX_ADMIN_SECRET" ]; then
+            echo "Missing DAWN_POSTBOX_ADMIN_SECRET secret"
+            exit 1
+          fi
+          curl -sS -f -X POST "https://dawn-postbox.awwr502.workers.dev/api/admin/run-seven-day" \
+            -H "Authorization: Bearer ${DAWN_POSTBOX_ADMIN_SECRET}" \
+            -H "Content-Type: application/json"
