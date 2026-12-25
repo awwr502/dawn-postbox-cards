@@ -744,6 +744,53 @@ async function waitForPublicRawUrl(rawUrl) {
   );
 }
 
+// ---- Instagram 발행 대기·재시도 설정 ----
+// Worker(dawn-postbox-autopost) 안의 릴스 컨테이너 상태 폴링은 12회 × 5초 ≈ 60초가 상한이라,
+// 한 번의 /admin/publish 호출로는 Meta 영상 인코딩이 끝나지 않으면
+// "Instagram 릴스 영상 처리 대기 시간이 초과되었습니다 (IN_PROGRESS)." (HTTP 502)로 끝난다.
+// 이 타임아웃은 media_publish 호출 "이전" 단계라서 다시 호출해도 중복 게시가 생기지 않는다.
+// 3회 시도(1차 + 재시도 2회) × 약 60초 ≈ 누적 180초 이상 대기한다.
+const PUBLISH_MAX_ATTEMPTS = 3;
+const PUBLISH_RETRY_DELAY_MS = 5000; // IN_PROGRESS 타임아웃 후 재시도 전 대기
+const PUBLISH_AMBIGUOUS_SETTLE_MS = 15000; // 5xx(응답 유실 가능) 후 already_published 확인 전 대기
+
+function isInProgressTimeoutMessage(message) {
+  const text = String(message || "");
+  return /IN_PROGRESS/i.test(text) || text.includes("처리 대기 시간이 초과");
+}
+
+function isTransientServerStatus(status) {
+  return [500, 502, 503, 504, 520, 521, 522, 523, 524].includes(Number(status));
+}
+
+// Worker D1(autopost_logs)의 오늘 instagram/daily 기록을 /admin/status로 확인한다.
+// 재시도 전에 이미 발행 완료(OK)된 기록이 있으면 다시 게시하지 않고 종료해 중복 게시를 막는다.
+async function fetchInstagramDailyLogStatus(workerUrl, adminSecret, postDate) {
+  try {
+    const resp = await fetch(`${workerUrl}/admin/status`, {
+      headers: { Authorization: `Bearer ${adminSecret}` }
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) return null;
+    const logs = Array.isArray(data.recent_logs) ? data.recent_logs : [];
+    const todayKst = String(data.today_kst || "").trim();
+    const match = logs.find(
+      (log) =>
+        log?.channel === "instagram" &&
+        log?.slot === "daily" &&
+        (log?.post_date === postDate || (todayKst && log?.post_date === todayKst))
+    );
+    if (!match) return null;
+    return {
+      status: String(match.status || "").toUpperCase(),
+      remoteId: match.remote_id || null
+    };
+  } catch (error) {
+    console.log(`Worker 발행 로그 확인 실패(무시하고 계속): ${error.message}`);
+    return null;
+  }
+}
+
 async function runPublishMode() {
   const { workerUrl, adminSecret } = getWorkerConfig();
   const repo = String(process.env.GITHUB_REPOSITORY || "").trim();
@@ -770,21 +817,60 @@ async function runPublishMode() {
     ? { channel: "instagram", slot: "daily", media_type: "REELS", video_url: rawUrl }
     : { channel: "instagram", slot: "daily", media_type: "IMAGE", image_url: rawUrl };
 
-  const resp = await fetch(`${workerUrl}/admin/publish`, {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${adminSecret}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(payload)
-  });
+  const startedAt = Date.now();
+  let lastErrorMessage = "";
 
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data.ok) {
-    throw new Error(data.error || `인스타그램 발행 실패 (${resp.status})`);
+  for (let attempt = 1; attempt <= PUBLISH_MAX_ATTEMPTS; attempt += 1) {
+    if (attempt > 1) {
+      const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+      const waitMs = isInProgressTimeoutMessage(lastErrorMessage)
+        ? PUBLISH_RETRY_DELAY_MS
+        : PUBLISH_AMBIGUOUS_SETTLE_MS;
+      console.log(
+        `Instagram publish retry ${attempt}/${PUBLISH_MAX_ATTEMPTS} in ${Math.round(waitMs / 1000)}s ` +
+          `(elapsed ${elapsedSec}s, last error: ${lastErrorMessage})`
+      );
+      await sleep(waitMs);
+
+      // 재시도 직전 중복 게시 방지: Worker D1 로그에 OK(발행 완료)가 있으면 게시하지 않고 종료한다.
+      const existing = await fetchInstagramDailyLogStatus(workerUrl, adminSecret, postDate);
+      if (existing?.status === "OK") {
+        console.log(
+          `Instagram already published (log status OK, remote_id=${existing.remoteId}); skipping retry.`
+        );
+        return;
+      }
+    }
+
+    const resp = await fetch(`${workerUrl}/admin/publish`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${adminSecret}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.ok) {
+      console.log("Instagram publish result:", JSON.stringify(data));
+      return;
+    }
+
+    const message = data.error || `인스타그램 발행 실패 (${resp.status})`;
+    lastErrorMessage = message;
+
+    // IN_PROGRESS 타임아웃(발행 전 단계)과 일시적 5xx만 재시도한다. 4xx(인증·요청 오류)는 즉시 실패.
+    const retryable = isInProgressTimeoutMessage(message) || isTransientServerStatus(resp.status);
+    console.log(
+      `Instagram publish attempt ${attempt}/${PUBLISH_MAX_ATTEMPTS} failed ` +
+        `(status=${resp.status}, retryable=${retryable}, elapsed ${Math.round((Date.now() - startedAt) / 1000)}s): ${message}`
+    );
+
+    if (!retryable || attempt === PUBLISH_MAX_ATTEMPTS) {
+      throw new Error(message);
+    }
   }
-
-  console.log("Instagram publish result:", JSON.stringify(data));
 }
 
 async function main() {
