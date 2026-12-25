@@ -68,7 +68,7 @@ jobs:
         run: node scripts/render-card-and-publish.mjs --mode=publish
 
       - name: Upload YouTube Shorts from daily MP4
-        if: steps.render.outputs.media_type == 'REELS'
+        if: ${{ !cancelled() && steps.render.outputs.media_type == 'REELS' }}
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
