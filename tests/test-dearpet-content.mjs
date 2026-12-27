@@ -32,11 +32,11 @@ console.log("\n=== A. 브랜드 상수 (render-card-and-publish.mjs) ===");
 const B = render.DEARPET_BRAND;
 check("A1. 브랜드명 머무는 편지", B.name === "머무는 편지", B.name);
 check("A2. 핸들 @dearpet.letter", B.handleAt === "@dearpet.letter" && B.handle === "dearpet.letter", `${B.handle} / ${B.handleAt}`);
-check("A3. 링크 https://postbox.bericworks.com/pet", B.siteUrl === "https://postbox.bericworks.com/pet", B.siteUrl);
+check("A3. 링크 https://pet.bericworks.com", B.siteUrl === "https://pet.bericworks.com", B.siteUrl);
 check("A4. 해시태그 5종 정확 일치", JSON.stringify([...B.hashtags]) === JSON.stringify(BRAND_HASHTAGS), JSON.stringify(B.hashtags));
 check("A5. 색상 팔레트(석고 베이지·카드·에스프레소·골드·버건디)", B.colors.background === "#e8e2d8" && B.colors.card === "#f5f0e8" && B.colors.espresso === "#2f2923" && B.colors.gold === "#b08d57" && B.colors.burgundy === "#6e2c2e", JSON.stringify(B.colors));
-check("A6. 출처 파라미터 규칙: ?utm_source=youtube", render.buildDearpetLink("youtube") === "https://postbox.bericworks.com/pet?utm_source=youtube", render.buildDearpetLink("youtube"));
-check("A7. 출처 파라미터 규칙: ?utm_source=instagram / 없으면 원본", render.buildDearpetLink("instagram") === "https://postbox.bericworks.com/pet?utm_source=instagram" && render.buildDearpetLink("") === "https://postbox.bericworks.com/pet");
+check("A6. 출처 파라미터 규칙: ?utm_source=youtube", render.buildDearpetLink("youtube") === "https://pet.bericworks.com?utm_source=youtube", render.buildDearpetLink("youtube"));
+check("A7. 출처 파라미터 규칙: ?utm_source=instagram / 없으면 원본", render.buildDearpetLink("instagram") === "https://pet.bericworks.com?utm_source=instagram" && render.buildDearpetLink("") === "https://pet.bericworks.com");
 
 // ============================================================================
 // B. 시드 카피 풀 — 반려동물 전용 3줄 에세이
@@ -136,13 +136,13 @@ check("F3. 9:16 1080×1920 뷰포트", bgHtml.includes("width=1080, height=1920"
 // ============================================================================
 console.log("\n=== G. 유튜브 쇼츠 (upload-youtube-shorts.mjs) ===");
 const YB = yt.DEARPET_BRAND;
-check("G1. 쇼츠 브랜드 상수 일치(머무는 편지·@dearpet.letter·/pet)", YB.name === "머무는 편지" && YB.handleAt === "@dearpet.letter" && YB.siteUrl === "https://postbox.bericworks.com/pet");
+check("G1. 쇼츠 브랜드 상수 일치(머무는 편지·@dearpet.letter·/pet)", YB.name === "머무는 편지" && YB.handleAt === "@dearpet.letter" && YB.siteUrl === "https://pet.bericworks.com");
 check("G2. 쇼츠 해시태그 5종 일치", JSON.stringify([...YB.hashtags]) === JSON.stringify(BRAND_HASHTAGS));
-check("G3. 쇼츠 링크 = /pet?utm_source=youtube", yt.DEARPET_SITE_URL === "https://postbox.bericworks.com/pet?utm_source=youtube", yt.DEARPET_SITE_URL);
+check("G3. 쇼츠 링크 = /pet?utm_source=youtube", yt.DEARPET_SITE_URL === "https://pet.bericworks.com?utm_source=youtube", yt.DEARPET_SITE_URL);
 
 const metaNull = yt.buildVideoMetadata(null, "public");
 check("G4. 초안 없음 → 기본 머무는 편지 제목 (#Shorts)", /#Shorts$/.test(metaNull.snippet.title) && metaNull.snippet.title.length <= 100 && metaNull.snippet.title.includes("먼저 떠나간 아이"), metaNull.snippet.title);
-check("G5. 초안 없음 설명: 기본 캡션 + 해시태그 5종 + 머무는 편지 푸터 + 추적 링크", metaNull.snippet.description.includes("산책 가던 시간만 되면") && metaNull.snippet.description.includes(BRAND_HASHTAGS.join(" ")) && metaNull.snippet.description.includes("머무는 편지 (@dearpet.letter)") && metaNull.snippet.description.includes("https://postbox.bericworks.com/pet?utm_source=youtube"));
+check("G5. 초안 없음 설명: 기본 캡션 + 해시태그 5종 + 머무는 편지 푸터 + 추적 링크", metaNull.snippet.description.includes("산책 가던 시간만 되면") && metaNull.snippet.description.includes(BRAND_HASHTAGS.join(" ")) && metaNull.snippet.description.includes("머무는 편지 (@dearpet.letter)") && metaNull.snippet.description.includes("https://pet.bericworks.com?utm_source=youtube"));
 check("G6. 쇼츠 설명·태그에 옛 새벽우체통/타로 없음", !/새벽우체통|새벽감성|마음타로|위로 편지 \+ 마음 타로|새벽우체통 ·/.test(metaNull.snippet.description + " " + metaNull.snippet.tags.join(" ")) && !metaNull.snippet.tags.some((t) => /새벽|타로/.test(t)));
 check("G7. 쇼츠 태그: 머무는편지·반려견추모·반려묘추모 포함 + Shorts", ["Shorts", "머무는편지", "반려견추모", "반려묘추모"].every((t) => metaNull.snippet.tags.includes(t)), JSON.stringify(metaNull.snippet.tags));
 check("G8. 설명 길이 5000자 이하", Array.from(metaNull.snippet.description).length <= 5000);

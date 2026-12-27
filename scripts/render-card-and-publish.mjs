@@ -18,7 +18,7 @@ export const DEARPET_BRAND = Object.freeze({
   name: "머무는 편지",
   handle: "dearpet.letter",
   handleAt: "@dearpet.letter",
-  siteUrl: "https://postbox.bericworks.com/pet",
+  siteUrl: "https://pet.bericworks.com",
   hashtags: Object.freeze(["#머무는편지", "#먼저떠나간아이", "#펫로스위로", "#반려견추모", "#반려묘추모"]),
   colors: Object.freeze({
     background: "#e8e2d8",
