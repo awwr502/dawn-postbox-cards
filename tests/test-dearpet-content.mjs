@@ -123,13 +123,23 @@ const lineHtml2 = render.buildFadeinLinesHtml(PET_LINES, 1);
 check("E11. visibleIndex=1 → 2줄만 보임", (lineHtml2.match(/class="line"/g) || []).length === 1 && new RegExp(`<p class="line" style="font-size: \\d+px;">${PET_LINES[1]}</p>`).test(lineHtml2), lineHtml2.slice(lineHtml2.indexOf("<div class=\"lines\">")));
 
 // ============================================================================
-// F. 페이드인 타이밍 · 해상도 불변
+// F. 페이드인 타이밍 · 모션 · 첫 프레임 규칙 · 해상도
 // ============================================================================
-console.log("\n=== F. 타이밍·해상도 보존 ===");
+console.log("\n=== F. 타이밍·모션·첫 프레임 ===");
 const T = render.REELS_FADEIN_TIMING;
-check("F1. 12초 · 3.0초 2줄 · 6.8초 3줄 · 페이드 1.4초", T.totalDuration === 12.0 && T.line2FadeStart === 3.0 && T.line3FadeStart === 6.8 && T.lineFadeDuration === 1.4);
-check("F2. 영상 페이드아웃 11.2초/0.8초 · 오디오 10.5초/1.5초 · 줌 1.045", T.videoFadeOutStart === 11.2 && T.videoFadeOutDuration === 0.8 && T.audioFadeOutStart === 10.5 && T.audioFadeOutDuration === 1.5 && T.skyZoomEnd === 1.045);
+check("F1. 12초 · 1.8초 2줄 · 4.0초 3줄 · 페이드 1.4초 · CTA 9.5초", T.totalDuration === 12.0 && T.line2FadeStart === 1.8 && T.line3FadeStart === 4.0 && T.lineFadeDuration === 1.4 && T.ctaFadeStart === 9.5 && T.ctaFadeDuration > 0 && T.ctaFadeStart + T.ctaFadeDuration < T.videoFadeOutStart + 0.8);
+check("F2. 영상 페이드아웃 11.2초/0.8초 · 오디오 10.5초/1.5초 · 줌 1.00→1.04", T.videoFadeOutStart === 11.2 && T.videoFadeOutDuration === 0.8 && T.audioFadeOutStart === 10.5 && T.audioFadeOutDuration === 1.5 && T.bgZoomStart === 1.0 && T.bgZoomEnd === 1.04);
 check("F3. 9:16 1080×1920 뷰포트", bgHtml.includes("width=1080, height=1920") && lineHtml.includes("width=1080, height=1920"));
+
+const filter = render.buildReelsFilterComplex();
+check("F4. 0.0초 첫 프레임: 배경·1줄 페이드 없음(opacity 1)", /\[0:v\][^;]*zoompan=z='min\(1\+/.test(filter) && filter.includes("[1:v]format=rgba[l1]") && !/\[1:v\][^;]*fade=/.test(filter) && !/\[0:v\][^;]*fade=t=in/.test(filter));
+check("F5. 배경 켄 번즈 줌 1.00 → 1.04 (12초·30fps)", filter.includes("zoompan=z='min(1+0.000111*on,1.04)'"));
+check("F6. 2·3줄·CTA 페이드인 + 살짝 위로(overlay y)", filter.includes("fade=t=in:st=1.8:d=1.4:alpha=1[l2]") && filter.includes("fade=t=in:st=4:d=1.4:alpha=1[l3]") && filter.includes("fade=t=in:st=9.5:d=1.2:alpha=1[l4]") && filter.includes("[o1][l2]overlay=0:'16*max(0,min(1,1-(t-1.8)/1.4))'") && filter.includes("[o2][l3]overlay=0:'16*max(0,min(1,1-(t-4)/1.4))'") && filter.includes("[o3][l4]overlay=0:'12*max(0,min(1,1-(t-9.5)/1.2))'"));
+const ctaHtml = render.buildFadeinCtaHtml();
+check("F7. CTA 레이어: 문구·투명 배경·버건디·골드 선", ctaHtml.includes(render.REELS_CTA_TEXT) && ctaHtml.includes("background: transparent") && ctaHtml.includes("#6e2c2e") && ctaHtml.includes("176, 141, 87"));
+check("F8. CTA 문구: 반려동물 전용 안전·금지어 없음·40자 이하", render.isPetLossCopySafe(render.REELS_CTA_TEXT) && PET_CUE.test(render.REELS_CTA_TEXT) && Array.from(render.REELS_CTA_TEXT).length <= 40 && !BANNED.test(render.REELS_CTA_TEXT), render.REELS_CTA_TEXT);
+const ffargs = render.buildReelsFfmpegArgs({ bgPngPath: "bg.png", linePngPaths: ["l1.png", "l2.png", "l3.png"], ctaPngPath: "cta.png", mp3Path: "a.mp3", mp4Path: "out.mp4" });
+check("F9. ffmpeg 입력: CTA PNG 포함 · H.264 yuv420p 30fps faststart · 오디오 [5:a]", ffargs.some((a, i) => a === "-i" && ffargs[i + 1] === "cta.png") && ffargs.includes("libx264") && ffargs.includes("yuv420p") && ffargs.includes("+faststart") && ffargs.includes("30") && filter.includes("[5:a]") && filter.includes("s=1080x1920:fps=30"));
 
 // ============================================================================
 // G. 유튜브 쇼츠 스크립트
@@ -163,6 +173,9 @@ check("G15. 쇼츠 기본 문구 자체도 반려동물 전용·금지어 없음
   const d = metaNull.snippet.description;
   return !BANNED.test(d) && PET_CUE.test(d);
 })());
+const petDesc = metaPet.snippet.description;
+check("G16. 쇼츠 캡션 끝에 댓글·저장 유도 CTA 한 줄 포함(중복 없음)", petDesc.includes(yt.ENGAGEMENT_CTA) && petDesc.split(yt.ENGAGEMENT_CTA).length === 2 && metaNull.snippet.description.includes(yt.ENGAGEMENT_CTA) && yt.appendEngagementCta(petIg.caption) === `${petIg.caption}\n${yt.ENGAGEMENT_CTA}` && yt.appendEngagementCta(`x\n${yt.ENGAGEMENT_CTA}`) === `x\n${yt.ENGAGEMENT_CTA}`);
+check("G17. 캡션 CTA 문구: 댓글·저장 신호 포함 · 금지어 없음 · 반려동물 전용", /댓글/.test(yt.ENGAGEMENT_CTA) && /저장/.test(yt.ENGAGEMENT_CTA) && !BANNED.test(yt.ENGAGEMENT_CTA) && PET_CUE.test(yt.ENGAGEMENT_CTA));
 
 console.log(`\n===== RESULT: ${pass} PASS / ${fail} FAIL =====`);
 if (fail > 0) {

@@ -36,21 +36,32 @@ export function buildDearpetLink(source = "") {
   return src ? `${DEARPET_BRAND.siteUrl}?utm_source=${encodeURIComponent(src)}` : DEARPET_BRAND.siteUrl;
 }
 
-// 3-line fade-in timeline (12.0s): line 1 is fully visible from t=0 so the
-// Instagram thumbnail (frame 0) never shows a black screen; line 2 fades in at
-// 3.0s and line 3 at 6.8s. Earlier lines stay on screen, then the completed
-// 3-line screen holds for ~3s before the final 0.8s fade-out.
+// 100뷰 테스트 풀 돌파형 타임라인 (12.0s, 30fps):
+// - 0.0초 첫 프레임부터 배경 + 로고 + 1줄째가 opacity 1 (인스타 썸네일 까만 화면 방지, 페이드 없음)
+// - 1.8초 2줄째, 4.0초 3줄째가 1.4초 동안 페이드인 + 살짝 위로(16px) 올라온다
+// - 9.5초 마지막 2초 구간에 댓글 유도 CTA 줄이 페이드인 + 살짝 위로(12px)
+// - 배경은 12초 동안 1.00 → 1.04 아주 느린 켄 번즈 줌인
+// - 앞선 줄들은 끝까지 화면에 남고, 마지막 0.8초 영상 페이드아웃
+//   (오디오는 기존처럼 10.5초부터 1.5초 페이드아웃)
 export const REELS_FADEIN_TIMING = Object.freeze({
   totalDuration: 12.0,
-  line2FadeStart: 3.0,
-  line3FadeStart: 6.8,
+  line2FadeStart: 1.8,
+  line3FadeStart: 4.0,
   lineFadeDuration: 1.4,
+  ctaFadeStart: 9.5,
+  ctaFadeDuration: 1.2,
+  lineRisePx: 16,
+  ctaRisePx: 12,
   videoFadeOutStart: 11.2,
   videoFadeOutDuration: 0.8,
   audioFadeOutStart: 10.5,
   audioFadeOutDuration: 1.5,
-  skyZoomEnd: 1.045
+  bgZoomStart: 1.0,
+  bgZoomEnd: 1.04
 });
+
+// 영상 마지막 2초(9.5s~)에 페이드인되는 댓글 유도 CTA 한 줄.
+export const REELS_CTA_TEXT = "오늘도 생각나는 아이가 있다면, 조용히 이름 한 줄 남겨 주세요.";
 
 const WATERMARK_TEXT = DEARPET_BRAND.name;
 const MAX_FADEIN_LINE_CHARS = 40;
@@ -719,6 +730,50 @@ export function buildFadeinLinesHtml(lines, visibleIndex) {
 </html>`;
 }
 
+// 9.5초~ 마지막 2초 동안 페이드인되는 CTA 줄 레이어(투명 PNG).
+// 3줄 스테이지(492~1382px) 아래, 브랜드 구분선(1478px) 위에 조용히 놓는다.
+export function buildFadeinCtaHtml(text = REELS_CTA_TEXT) {
+  const c = DEARPET_BRAND.colors;
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=${SLIDE_WIDTH}, height=${SLIDE_HEIGHT}, initial-scale=1" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: ${SLIDE_WIDTH}px; height: ${SLIDE_HEIGHT}px; overflow: hidden; background: transparent; }
+  body { position: relative; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  .cta {
+    position: absolute; left: 120px; right: 120px; top: 1228px;
+    display: flex; flex-direction: column; align-items: center; gap: 22px; text-align: center;
+  }
+  .cta-rule {
+    width: 54px; height: 1.5px;
+    background: linear-gradient(90deg, rgba(176, 141, 87, 0), rgba(176, 141, 87, 0.9), rgba(176, 141, 87, 0));
+  }
+  .cta-text {
+    font-family: ${SERIF_FONT_STACK};
+    font-weight: 500;
+    font-size: 33px;
+    line-height: 1.62;
+    letter-spacing: -0.008em;
+    color: ${c.burgundy};
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    text-wrap: balance;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+  }
+</style>
+</head>
+<body>
+  <section class="cta">
+    <span class="cta-rule" aria-hidden="true"></span>
+    <p class="cta-text">${escapeHtml(text)}</p>
+  </section>
+</body>
+</html>`;
+}
+
 async function waitForFontsReady(page) {
   await page.evaluate(async () => {
     if (document.fonts && document.fonts.ready) {
@@ -766,6 +821,7 @@ async function fitFadeinLines(page) {
 export async function renderFadeinLayers(browser, lines, tempDir, postDate) {
   const bgPath = path.join(tempDir, `fadein-bg-${postDate}.png`);
   const linePaths = [0, 1, 2].map((i) => path.join(tempDir, `fadein-line${i + 1}-${postDate}.png`));
+  const ctaPath = path.join(tempDir, `fadein-cta-${postDate}.png`);
 
   const page = await browser.newPage({
     viewport: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
@@ -783,41 +839,53 @@ export async function renderFadeinLayers(browser, lines, tempDir, postDate) {
       await fitFadeinLines(page);
       await page.screenshot({ path: linePaths[i], type: "png", omitBackground: true });
     }
+
+    await page.setContent(buildFadeinCtaHtml(), { waitUntil: "load" });
+    await waitForFontsReady(page);
+    await page.screenshot({ path: ctaPath, type: "png", omitBackground: true });
   } finally {
     await page.close();
   }
 
-  return { bgPath, linePaths };
+  return { bgPath, linePaths, ctaPath };
 }
 
-export function buildReelsMp4(bgPngPath, linePngPaths, mp3Path, mp4Path) {
-  const t = REELS_FADEIN_TIMING;
-  const fps = 30;
-  const zoomStep = (t.skyZoomEnd - 1) / (t.totalDuration * fps);
+// ffmpeg filter_complex 문자열(순수 함수 — 테스트에서 첫 프레임·페이드·줌 규칙을 검증한다).
+// 입력 순서: 0 배경 PNG · 1 1줄 PNG · 2 2줄 PNG · 3 3줄 PNG · 4 CTA PNG · 5 오디오 MP3
+export function buildReelsFilterComplex(t = REELS_FADEIN_TIMING, fps = 30) {
+  const zoomStep = (t.bgZoomEnd - t.bgZoomStart) / (t.totalDuration * fps);
+  const riseExpr = (start, duration, px) => `${px}*max(0,min(1,1-(t-${start})/${duration}))`;
 
-  const filterComplex = [
-    // 배경: 0초부터 밤하늘 그대로(페이드인 없음) + 아주 느린 줌(미세한 움직임)
-    `[0:v]scale=1080:1920:flags=lanczos,zoompan=z='min(1+${zoomStep.toFixed(6)}*on,${t.skyZoomEnd})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=${fps},setsar=1,format=yuv420p[bg]`,
-    // 1줄째는 0초부터 완전히 보이게(썸네일 검은 화면 방지) — 페이드 없음
+  return [
+    // 배경: 0.0초부터 석고 베이지 그대로(페이드인 없음) + 12초 동안 1.00 → 1.04 아주 느린 줌
+    `[0:v]scale=1080:1920:flags=lanczos,zoompan=z='min(${t.bgZoomStart}+${zoomStep.toFixed(6)}*on,${t.bgZoomEnd})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=${fps},setsar=1,format=yuv420p[bg]`,
+    // 1줄째는 0.0초 첫 프레임부터 opacity 1(썸네일 까만 화면 방지) — 페이드 없음
     "[1:v]format=rgba[l1]",
     `[2:v]format=rgba,fade=t=in:st=${t.line2FadeStart}:d=${t.lineFadeDuration}:alpha=1[l2]`,
     `[3:v]format=rgba,fade=t=in:st=${t.line3FadeStart}:d=${t.lineFadeDuration}:alpha=1[l3]`,
+    `[4:v]format=rgba,fade=t=in:st=${t.ctaFadeStart}:d=${t.ctaFadeDuration}:alpha=1[l4]`,
     "[bg][l1]overlay=0:0:format=auto:shortest=1[o1]",
-    "[o1][l2]overlay=0:0:format=auto[o2]",
-    "[o2][l3]overlay=0:0:format=auto[o3]",
-    `[o3]fade=t=out:st=${t.videoFadeOutStart}:d=${t.videoFadeOutDuration},format=yuv420p[v]`,
-    `[4:a]volume=-3dB,afade=t=in:st=0:d=1,afade=t=out:st=${t.audioFadeOutStart}:d=${t.audioFadeOutDuration}[a]`
+    // 2줄·3줄·CTA는 페이드인과 함께 페이드 길이만큼 살짝 위로 올라온다(16px → 0 / 12px → 0)
+    `[o1][l2]overlay=0:'${riseExpr(t.line2FadeStart, t.lineFadeDuration, t.lineRisePx)}':format=auto[o2]`,
+    `[o2][l3]overlay=0:'${riseExpr(t.line3FadeStart, t.lineFadeDuration, t.lineRisePx)}':format=auto[o3]`,
+    `[o3][l4]overlay=0:'${riseExpr(t.ctaFadeStart, t.ctaFadeDuration, t.ctaRisePx)}':format=auto[o4]`,
+    `[o4]fade=t=out:st=${t.videoFadeOutStart}:d=${t.videoFadeOutDuration},format=yuv420p[v]`,
+    `[5:a]volume=-3dB,afade=t=in:st=0:d=1,afade=t=out:st=${t.audioFadeOutStart}:d=${t.audioFadeOutDuration}[a]`
   ].join(";");
+}
 
+export function buildReelsFfmpegArgs({ bgPngPath, linePngPaths, ctaPngPath, mp3Path, mp4Path }, fps = 30) {
+  const t = REELS_FADEIN_TIMING;
   const inputT = String(t.totalDuration);
-  const ffmpegArgs = [
+  return [
     "-y",
     "-loop", "1", "-framerate", String(fps), "-t", inputT, "-i", bgPngPath,
     "-loop", "1", "-framerate", String(fps), "-t", inputT, "-i", linePngPaths[0],
     "-loop", "1", "-framerate", String(fps), "-t", inputT, "-i", linePngPaths[1],
     "-loop", "1", "-framerate", String(fps), "-t", inputT, "-i", linePngPaths[2],
+    "-loop", "1", "-framerate", String(fps), "-t", inputT, "-i", ctaPngPath,
     "-stream_loop", "-1", "-t", inputT, "-i", mp3Path,
-    "-filter_complex", filterComplex,
+    "-filter_complex", buildReelsFilterComplex(t, fps),
     "-map", "[v]",
     "-map", "[a]",
     "-c:v", "libx264",
@@ -834,7 +902,12 @@ export function buildReelsMp4(bgPngPath, linePngPaths, mp3Path, mp4Path) {
     "-t", inputT,
     mp4Path
   ];
-  execFileSync("ffmpeg", ffmpegArgs, { stdio: "inherit" });
+}
+
+export function buildReelsMp4({ bgPngPath, linePngPaths, ctaPngPath, mp3Path, mp4Path }) {
+  execFileSync("ffmpeg", buildReelsFfmpegArgs({ bgPngPath, linePngPaths, ctaPngPath, mp3Path, mp4Path }), {
+    stdio: "inherit"
+  });
 }
 
 async function runRenderMode() {
@@ -932,7 +1005,7 @@ async function runRenderMode() {
         tempDir = fs.mkdtempSync(path.join(os.tmpdir(), `dawn-reels-${postDate}-`));
         slidePaths = await renderFadeinLayers(browser, fadeinCopy.lines, tempDir, postDate);
         console.log(
-          `Rendered 3-line fade-in layers (source=${fadeinCopy.source}, lines=${JSON.stringify(fadeinCopy.lines)})`
+          `Rendered 3-line + CTA fade-in layers (source=${fadeinCopy.source}, lines=${JSON.stringify(fadeinCopy.lines)})`
         );
       }
     } finally {
@@ -941,7 +1014,13 @@ async function runRenderMode() {
 
     if (selectedMp3 && slidePaths) {
       console.log(`Selected audio track: ${path.basename(selectedMp3)}`);
-      buildReelsMp4(slidePaths.bgPath, slidePaths.linePaths, selectedMp3, mp4Path);
+      buildReelsMp4({
+        bgPngPath: slidePaths.bgPath,
+        linePngPaths: slidePaths.linePaths,
+        ctaPngPath: slidePaths.ctaPath,
+        mp3Path: selectedMp3,
+        mp4Path
+      });
       outputMediaType = "REELS";
       console.log(`Generated Reels MP4: ${mp4Path}`);
       if (fs.existsSync(pngPath)) {

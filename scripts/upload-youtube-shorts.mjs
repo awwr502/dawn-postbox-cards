@@ -62,6 +62,17 @@ const DEFAULT_CAPTION = [
   "사진첩을 넘기다 멈추는 순간에도, 웃고 있는 얼굴은 아직 선명하죠.",
   "오늘은 우리 아이 생각이 유난히 많이 나는 날이었나요?"
 ].join("\n");
+// 캡션 끝에 붙는 댓글·저장 유도 한 줄 — 과한 홍보 티 없이 기억을 조용히 남기게 한다.
+export const ENGAGEMENT_CTA =
+  "오늘 유독 떠오르는 아이의 이름이나 작은 버릇이 있다면, 댓글에 조용히 남겨 두고 가세요. 다시 보고 싶은 날에는 저장해 두셔도 좋아요.";
+
+// 캡션 끝에 댓글·저장 유도 한 줄을 붙인다. 이미 들어 있으면 중복으로 붙이지 않는다.
+export function appendEngagementCta(caption) {
+  const base = String(caption || "").trim();
+  if (!base) return ENGAGEMENT_CTA;
+  if (base.includes("댓글에 조용히")) return base;
+  return `${base}\n${ENGAGEMENT_CTA}`;
+}
 const YOUTUBE_TAGS = ["Shorts", "머무는편지", "먼저떠나간아이", "펫로스", "펫로스위로", "반려견추모", "반려묘추모", "반려동물추모"];
 const DESCRIPTION_FOOTER = [
   "🐾 먼저 떠나간 아이에게, 다 못 전한 말이 있다면",
@@ -181,7 +192,7 @@ export function buildTitle(instagram) {
 
 export function buildDescription(instagram) {
   const rawCaption = stripForYouTube(String(instagram?.caption || "").trim());
-  const caption = isDearpetCopy(rawCaption) ? rawCaption : DEFAULT_CAPTION;
+  const caption = appendEngagementCta(isDearpetCopy(rawCaption) ? rawCaption : DEFAULT_CAPTION);
   const hashtagLine = resolveDearpetHashtags(instagram?.hashtags).join(" ");
 
   const blocks = [caption];
