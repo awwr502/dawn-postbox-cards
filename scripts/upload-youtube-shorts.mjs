@@ -5,7 +5,7 @@ import path from "node:path";
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const YOUTUBE_RESUMABLE_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos";
-const DAWN_POSTBOX_URL = "https://dawn-postbox.awwr502.workers.dev/";
+const DAWN_POSTBOX_URL = "https://postbox.bericworks.com/";
 
 const DEFAULT_PRIVACY_STATUS = "public";
 const ALLOWED_PRIVACY_STATUS = ["public", "private", "unlisted"];

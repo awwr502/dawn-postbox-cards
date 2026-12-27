@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 
-const CARD_BASE_URL = "https://dawn-postbox.awwr502.workers.dev/card.html";
+const CARD_BASE_URL = "https://postbox.bericworks.com/card.html";
 
 const SLIDE_WIDTH = 1080;
 const SLIDE_HEIGHT = 1920;
