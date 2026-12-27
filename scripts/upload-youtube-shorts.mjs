@@ -2,10 +2,50 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const YOUTUBE_RESUMABLE_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos";
-const DAWN_POSTBOX_URL = "https://postbox.bericworks.com/";
+
+// ---- 머무는 편지 (@dearpet.letter) 브랜드 상수 ----
+// 독립 사이트·핸들이 바뀌면 이 블록만 교체하면 된다. (render-card-and-publish.mjs 와 같은 값)
+export const DEARPET_BRAND = Object.freeze({
+  name: "머무는 편지",
+  handle: "dearpet.letter",
+  handleAt: "@dearpet.letter",
+  siteUrl: "https://postbox.bericworks.com/pet",
+  hashtags: Object.freeze(["#머무는편지", "#먼저떠나간아이", "#펫로스위로", "#반려견추모", "#반려묘추모"])
+});
+
+// 유입 출처 파라미터 규칙: ?utm_source=<channel> (사이트 resolveVisitSource 와 같은 짧은 키)
+export function buildDearpetLink(source = "") {
+  const src = String(source || "").trim().toLowerCase();
+  return src ? `${DEARPET_BRAND.siteUrl}?utm_source=${encodeURIComponent(src)}` : DEARPET_BRAND.siteUrl;
+}
+
+export const DEARPET_SITE_URL = buildDearpetLink("youtube");
+
+// ---- 머무는 편지 전용 필터 ----
+// 워커 초안이 옛 일반 위로·타로 문구이거나 초자연적 단정이면 쇼츠에 그대로 올리지 않는다.
+export const PET_LOSS_FORBIDDEN_PATTERNS = Object.freeze([
+  /타로|운세|사주|궁합|별자리/,
+  /연애|짝사랑|남자친구|여자친구|소개팅|썸타/,
+  /출근|퇴근|야근|회의|상사|동료|팀장|부장|월급|직장/,
+  /하늘나라|무지개\s*다리|구름\s*위|별이\s*되었|하늘\s*위에서|지켜보고\s*있|하늘에서.*(?:답장|편지|말)|영적\s*소통/,
+  /새벽우체통|dawn_postbox/i
+]);
+export const PET_LOSS_THEME_PATTERN =
+  /(아이|반려|강아지|고양이|산책|현관|밥그릇|물그릇|목줄|발바닥|발자국|꼬리|털|사진첩|동영상|간식|장난감|담요|침대\s*옆|소파|쓰다듬|안아|그리움|그리워|보고\s*싶|빈\s*자리|떠나보|이름|집사|보호자|발소리|반겨|재촉)/;
+
+export function isPetLossCopySafe(text) {
+  const s = String(text ?? "").trim();
+  if (!s) return false;
+  return !PET_LOSS_FORBIDDEN_PATTERNS.some((re) => re.test(s));
+}
+
+function isDearpetCopy(text) {
+  return isPetLossCopySafe(text) && PET_LOSS_THEME_PATTERN.test(String(text || ""));
+}
 
 const DEFAULT_PRIVACY_STATUS = "public";
 const ALLOWED_PRIVACY_STATUS = ["public", "private", "unlisted"];
@@ -14,20 +54,32 @@ const MAX_TITLE_LENGTH = 100;
 const MAX_HOOK_LENGTH = 85;
 const MAX_DESCRIPTION_LENGTH = 5000;
 
-// 기본 새벽우체통 문구 (워커 dry-run 초안을 못 받아도 영상은 올라가게 폴백)
-const DEFAULT_HOOK = "오늘 밤, 마음에 남는 한 문장";
+// 기본 머무는 편지 문구 (워커 dry-run 초안을 못 받아도 쇼츠는 반려동물 위로 전용으로 올라가게 폴백)
+const DEFAULT_HOOK = "먼저 떠나간 아이에게, 다 못 전한 말이 있으면";
 const DEFAULT_CAPTION = [
-  "잠들기 전, 오늘 마음에 남은 것들을 조용히 내려놓아 보세요.",
-  "누군가에게 털어놓지 못한 마음은 여기에 두고 가셔도 괜찮아요.",
-  "내일의 당신이 조금 더 가벼울 수 있도록, 오늘 밤의 편지를 남겨 둘게요."
+  "산책 가던 시간만 되면 아직도 현관 쪽을 보게 되는 날이 있어요.",
+  "그게 이상한 게 아니라 오래 사랑했다는 뜻이에요.",
+  "사진첩을 넘기다 멈추는 순간에도, 웃고 있는 얼굴은 아직 선명하죠.",
+  "오늘은 우리 아이 생각이 유난히 많이 나는 날이었나요?"
 ].join("\n");
-const YOUTUBE_TAGS = ["Shorts", "새벽감성", "위로글귀", "마음타로", "새벽우체통", "공감글"];
+const YOUTUBE_TAGS = ["Shorts", "머무는편지", "먼저떠나간아이", "펫로스", "펫로스위로", "반려견추모", "반려묘추모", "반려동물추모"];
 const DESCRIPTION_FOOTER = [
-  "🌙 오늘 버거웠던 마음, 여기에 두고 가세요",
-  "새벽우체통 · 위로 편지 + 마음 타로",
-  DAWN_POSTBOX_URL,
-  "#Shorts #새벽감성 #위로글귀 #마음타로 #새벽우체통"
+  "🐾 먼저 떠나간 아이에게, 다 못 전한 말이 있다면",
+  "머무는 편지 (@dearpet.letter) · 반려동물 추모 위로 편지",
+  DEARPET_SITE_URL,
+  "#Shorts #머무는편지 #먼저떠나간아이 #펫로스위로 #반려견추모 #반려묘추모"
 ].join("\n");
+
+// 해시태그는 머무는 편지 브랜드 5종을 항상 앞에 두고, 반려동물 관련 태그만 보충한다.
+export function resolveDearpetHashtags(input) {
+  const extra = (Array.isArray(input) ? input : [])
+    .map((tag) => String(tag || "").trim().replace(/\s+/g, ""))
+    .filter((tag) => tag.startsWith("#") && tag.length > 1)
+    .filter((tag) => !DEARPET_BRAND.hashtags.includes(tag))
+    .filter((tag) => /^#(반려|펫로스|추모|강아지|고양이|댕댕|냥|멍|그리움|머무는|먼저떠나간|보고싶|추억)/.test(tag));
+  return [...DEARPET_BRAND.hashtags, ...extra].slice(0, 5);
+}
+
 
 function log(message) {
   console.log(`[youtube-shorts] ${message}`);
@@ -109,34 +161,28 @@ function sanitizeSingleLine(value, maxLength) {
   return chars.slice(0, maxLength).join("").trim();
 }
 
-function buildTitle(instagram) {
+export function buildTitle(instagram) {
   const captionFirstLine =
     String(instagram?.caption || "")
       .split(/\r?\n/)
       .map((line) => line.trim())
       .find(Boolean) || "";
 
+  const cardLine = sanitizeSingleLine(instagram?.card_line, MAX_HOOK_LENGTH);
+  const captionHook = sanitizeSingleLine(captionFirstLine, MAX_HOOK_LENGTH);
   const hook =
-    sanitizeSingleLine(instagram?.card_line, MAX_HOOK_LENGTH) ||
-    sanitizeSingleLine(captionFirstLine, MAX_HOOK_LENGTH) ||
+    (isDearpetCopy(cardLine) ? cardLine : "") ||
+    (isDearpetCopy(captionHook) ? captionHook : "") ||
     DEFAULT_HOOK;
 
   const title = `${hook}${SHORTS_TITLE_SUFFIX}`;
   return Array.from(title).slice(0, MAX_TITLE_LENGTH).join("").trim();
 }
 
-function buildHashtagLine(hashtags) {
-  const list = Array.isArray(hashtags) ? hashtags : [];
-  return list
-    .map((tag) => String(tag || "").trim().replace(/\s+/g, ""))
-    .filter(Boolean)
-    .map((tag) => (tag.startsWith("#") ? tag : `#${tag}`))
-    .join(" ");
-}
-
-function buildDescription(instagram) {
-  const caption = stripForYouTube(String(instagram?.caption || "").trim()) || DEFAULT_CAPTION;
-  const hashtagLine = buildHashtagLine(instagram?.hashtags);
+export function buildDescription(instagram) {
+  const rawCaption = stripForYouTube(String(instagram?.caption || "").trim());
+  const caption = isDearpetCopy(rawCaption) ? rawCaption : DEFAULT_CAPTION;
+  const hashtagLine = resolveDearpetHashtags(instagram?.hashtags).join(" ");
 
   const blocks = [caption];
   if (hashtagLine) {
@@ -151,7 +197,7 @@ function buildDescription(instagram) {
     : description;
 }
 
-function buildVideoMetadata(instagram, privacyStatus) {
+export function buildVideoMetadata(instagram, privacyStatus) {
   return {
     snippet: {
       title: buildTitle(instagram),
@@ -247,10 +293,10 @@ async function main() {
       instagram = draft.instagram;
       log("일일 초안 메타데이터를 불러왔습니다.");
     } catch (error) {
-      log(`일일 초안 조회 실패 — 기본 새벽우체통 문구로 업로드를 계속합니다: ${error.message}`);
+      log(`일일 초안 조회 실패 — 기본 머무는 편지 문구로 업로드를 계속합니다: ${error.message}`);
     }
   } else {
-    log("AUTOPOST_WORKER_URL/AUTOPOST_ADMIN_SECRET이 없어 기본 새벽우체통 문구로 업로드를 계속합니다.");
+    log("AUTOPOST_WORKER_URL/AUTOPOST_ADMIN_SECRET이 없어 기본 머무는 편지 문구로 업로드를 계속합니다.");
   }
 
   const privacyStatus = getPrivacyStatus();
@@ -275,9 +321,15 @@ async function main() {
   }
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(`[youtube-shorts] 업로드 실패: ${error.message}`);
-  process.exit(1);
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectRun) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(`[youtube-shorts] 업로드 실패: ${error.message}`);
+    process.exit(1);
+  }
 }

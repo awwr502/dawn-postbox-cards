@@ -12,6 +12,30 @@ const CARD_BASE_URL = "https://postbox.bericworks.com/card.html";
 const SLIDE_WIDTH = 1080;
 const SLIDE_HEIGHT = 1920;
 
+// ---- 머무는 편지 (@dearpet.letter) 브랜드 상수 ----
+// 독립 사이트·핸들이 바뀌면 이 블록만 교체하면 된다.
+export const DEARPET_BRAND = Object.freeze({
+  name: "머무는 편지",
+  handle: "dearpet.letter",
+  handleAt: "@dearpet.letter",
+  siteUrl: "https://postbox.bericworks.com/pet",
+  hashtags: Object.freeze(["#머무는편지", "#먼저떠나간아이", "#펫로스위로", "#반려견추모", "#반려묘추모"]),
+  colors: Object.freeze({
+    background: "#e8e2d8",
+    card: "#f5f0e8",
+    espresso: "#2f2923",
+    muted: "#6e6357",
+    gold: "#b08d57",
+    burgundy: "#6e2c2e"
+  })
+});
+
+// 유입 출처 파라미터 규칙: ?utm_source=<channel> (사이트 resolveVisitSource 와 같은 짧은 키)
+export function buildDearpetLink(source = "") {
+  const src = String(source || "").trim().toLowerCase();
+  return src ? `${DEARPET_BRAND.siteUrl}?utm_source=${encodeURIComponent(src)}` : DEARPET_BRAND.siteUrl;
+}
+
 // 3-line fade-in timeline (12.0s): line 1 is fully visible from t=0 so the
 // Instagram thumbnail (frame 0) never shows a black screen; line 2 fades in at
 // 3.0s and line 3 at 6.8s. Earlier lines stay on screen, then the completed
@@ -28,11 +52,13 @@ export const REELS_FADEIN_TIMING = Object.freeze({
   skyZoomEnd: 1.045
 });
 
-const WATERMARK_TEXT = "새벽우체통";
+const WATERMARK_TEXT = DEARPET_BRAND.name;
 const MAX_FADEIN_LINE_CHARS = 40;
 
 const SANS_FONT_STACK =
-  '"Noto Sans CJK KR", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif';
+  '"Noto Sans CJK KR", "Noto Sans KR", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif';
+const SERIF_FONT_STACK =
+  '"Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "NanumMyeongjo", "Apple SD Gothic Neo", "Malgun Gothic", serif';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -106,6 +132,37 @@ export function normalizeFadeinLine(raw) {
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// ---- 머무는 편지 전용 필터 ----
+// 타로·연애·직장·일반 위로 문구와 초자연적 단정이 릴스·쇼츠로 새어 나가지 않게 막는다.
+export const PET_LOSS_FORBIDDEN_PATTERNS = Object.freeze([
+  /타로|운세|사주|궁합|별자리/,
+  /연애|짝사랑|남자친구|여자친구|소개팅|썸타/,
+  /출근|퇴근|야근|회의|상사|동료|팀장|부장|월급|직장/,
+  /하늘나라|무지개\s*다리|구름\s*위|별이\s*되었|하늘\s*위에서|지켜보고\s*있|하늘에서.*(?:답장|편지|말)|영적\s*소통/,
+  /새벽우체통|dawn_postbox/i
+]);
+
+// 먼저 떠나간 반려동물을 그리워하는 글이 맞는지 확인하는 최소 단서(하나라도 있어야 통과).
+export const PET_LOSS_THEME_PATTERN =
+  /(아이|반려|강아지|고양이|산책|현관|밥그릇|물그릇|목줄|발바닥|발자국|꼬리|털|사진첩|동영상|간식|장난감|담요|침대\s*옆|소파|쓰다듬|안아|그리움|그리워|보고\s*싶|빈\s*자리|떠나보|이름|집사|보호자|발소리|반겨|재촉)/;
+
+export function isPetLossCopySafe(text) {
+  const s = String(text ?? "").trim();
+  if (!s) return false;
+  return !PET_LOSS_FORBIDDEN_PATTERNS.some((re) => re.test(s));
+}
+
+// 워커 초안의 instagram.lines(3줄)가 반려동물 전용 조건을 모두 통과할 때만 사용한다.
+export function filterPetFadeinLines(rawLines) {
+  if (!Array.isArray(rawLines)) return null;
+  const lines = rawLines.map(normalizeFadeinLine).filter(Boolean);
+  if (lines.length !== 3) return null;
+  if (!lines.every((line) => Array.from(line).length <= MAX_FADEIN_LINE_CHARS)) return null;
+  if (!lines.every(isPetLossCopySafe)) return null;
+  if (!PET_LOSS_THEME_PATTERN.test(lines.join(" "))) return null;
+  return lines;
 }
 
 // 서울 실시간 날씨(Open-Meteo, 무료·키 없음). 실패하면 조용히 null로 폴백한다.
@@ -191,217 +248,250 @@ export async function buildCopyContext(postDate, now = new Date()) {
   };
 }
 
-// 사용자가 OK한 짧은 3줄 "~다 / ~한다" 담백한 에세이 톤 세트.
-// 구조: 1줄 = 구체적 하루 끝 장면, 2줄 = 담백한 속마음, 3줄 = 작은 정리/내일 여운.
+// 머무는 편지 전용 짧은 3줄 위로 에세이 (해요체).
+// 구조: 1줄 = 아이와 이어진 구체적 장면, 2줄 = 담백한 그리움, 3줄 = 오늘을 이어 가는 작은 정리.
+// 타로·연애·직장·일반 위로 문구는 넣지 않고, "하늘나라에서 말하고 있다" 같은 초자연적 단정도 쓰지 않는다.
 // 태그(season / weather / time)로 계절·날씨·시간대에 맞는 세트를 고른다.
-// 워커 초안에 `instagram.lines`(3줄)가 있으면 그쪽을 우선 쓰고, 없으면 이 풀을 쓴다.
+// 워커 초안에 `instagram.lines`(3줄)가 있고 반려동물 전용 필터를 통과하면 그쪽을 우선 쓰고, 없으면 이 풀을 쓴다.
 export const SEED_COPY_SETS = Object.freeze([
   {
     season: "any", weather: "any", time: "evening",
     lines: [
-      "버스 창밖을 보다가 내릴 정류장을 지나칠 뻔했다.",
-      "이어폰엔 노래가 나오는데, 머릿속엔 아까 못한 말만 맴돈다.",
-      "오늘은 그냥 이불 덮고 내일의 나한테 미뤄 두려 한다."
+      "산책 가던 시간만 되면 아직도 현관 쪽을 보게 되는 날이 있어요.",
+      "그게 이상한 게 아니라 오래 사랑했다는 뜻이에요.",
+      "오늘도 그 자리에 잠시 서 있다가 다시 불을 켜요."
     ]
   },
   {
     season: "any", weather: "any", time: "any",
     lines: [
-      "아무 약속 없는 주말인데 막상 쉬려니 괜히 불안했다.",
-      "평일엔 쉬는 날만 기다렸으면서, 쉬는 법을 잊은 기분이다.",
-      "아무것도 안 한 하루도 가끔은 꼭 필요한 일정인 것 같다."
+      "사진첩을 넘기다 멈추는 순간이 있어요.",
+      "웃고 있는 얼굴이 아직도 선명하죠.",
+      "기억 속에서 아이는 늘 거기 있어요."
     ]
   },
   {
     season: "winter", weather: "clear", time: "night",
     lines: [
-      "퇴근길에 부는 바람이 생각보다 차가워서 목을 움츠렸다.",
-      "별일 없이 지나간 하루였는데, 집에 오는 길이 유난히 길게 느껴진다.",
-      "오늘은 따뜻한 물로 씻고 일찍 잠자리에 들려 한다."
+      "창문에 김이 서린 걸 보니 오늘도 제법 추운 밤이에요.",
+      "추운 날이면 배를 따뜻하게 대 주던 아이가 생각나요.",
+      "오늘은 따뜻한 이불 속에서 그 기억을 한 번 꺼내 봐요."
     ]
   },
   {
     season: "winter", weather: "clear", time: "night",
     lines: [
-      "집에 오는 길에 손이 시려서 주머니에 꽁꽁 넣고 걸었다.",
-      "하늘에 별이 유난히 맑게 보이는 밤이다.",
-      "오늘은 따뜻하게 씻고 일찍 자려고 마음먹었다."
+      "밤 공기가 차가워서 숨을 쉴 때마다 하얗게 보여요.",
+      "이런 밤에는 산책할 때 발을 동동 구르던 아이가 떠올라요.",
+      "오늘은 그때보다 조금 더 두꺼운 외투를 꺼내 두었어요."
     ]
   },
   {
     season: "winter", weather: "clear", time: "night",
     lines: [
-      "밤 공기가 차가워서 숨을 쉴 때마다 하얗게 보인다.",
-      "이런 밤엔 괜히 따뜻한 국물 생각이 나고 누군가가 보고 싶어진다.",
-      "오늘은 일찍 누워서 내일 얘기는 내일 하기로 한다."
+      "별이 유난히 맑게 보이는 밤이에요.",
+      "이런 밤이면 창가 자리를 차지하고 앉아 있던 아이가 생각나요.",
+      "오늘은 그 자리에 앉아 잠깐 같이 밖을 봤어요."
+    ]
+  },
+  {
+    season: "winter", weather: "clear", time: "night",
+    lines: [
+      "손이 시려서 주머니에 꽁꽁 넣고 걸었어요.",
+      "차가운 바닥에 배를 대고 자던 아이가 생각났어요.",
+      "오늘은 집에 오자마자 따뜻한 물로 손부터 씻었어요."
     ]
   },
   {
     season: "winter", weather: "any", time: "night",
     lines: [
-      "창문에 김이 서린 걸 보니 오늘도 제법 추운 밤이다.",
-      "따뜻한 방에 있어도 괜히 마음 한쪽이 허전할 때가 있다.",
-      "오늘은 별생각 없이 잠드는 걸로 하루를 마무리하려 한다."
+      "집에 돌아와 손을 씻으면 아직도 밥그릇을 먼저 보게 돼요.",
+      "물은 이틀에 한 번 갈아 주는 버릇이 아직 남아 있어요.",
+      "그 작은 습관이 아직도 나를 아이 곁에 붙어 있게 해요."
     ]
   },
   {
     season: "winter", weather: "cloudy", time: "night",
     lines: [
-      "하루가 유난히 짧게 느껴지는 밤이다.",
-      "해가 일찍 지는 만큼 집에 일찍 들어가고 싶어지는 계절이다.",
-      "오늘은 따뜻한 이불 속에 들어가면 다 잊으려 한다."
+      "해가 일찍 지는 만큼 오늘은 집에 일찍 들어왔어요.",
+      "문을 열 때마다 반겨 주던 발소리가 아직 귀에 남아 있어요.",
+      "오늘은 그 소리를 생각하며 천천히 저녁을 챙겨 먹어요."
+    ]
+  },
+  {
+    season: "winter", weather: "any", time: "day",
+    lines: [
+      "해가 짧아진 걸 보니 겨울이 깊어졌어요.",
+      "겨울이면 담요 속으로 파고들던 아이가 떠올라요.",
+      "오늘은 그 담요를 꺼내 두고 한 번 쓰다듬어 보았어요."
     ]
   },
   {
     season: "any", weather: "rain", time: "any",
     lines: [
-      "비 오는 소리가 창밖에서 들려서 괜히 멈춰 섰다.",
-      "우산 챙기라는 말이 그리운 날은 대개 이런 날이다.",
-      "집에 돌아와 젖은 옷부터 널고 오늘은 일찍 눕기로 했다."
+      "비 오는 소리가 창밖에서 들려서 괜히 멈춰 섰어요.",
+      "비 오는 날 산책을 싫어하던 아이가 생각났어요.",
+      "오늘은 우산을 챙겨 들었다가 다시 내려놓았어요."
     ]
   },
   {
     season: "any", weather: "cloudy", time: "day",
     lines: [
-      "하늘이 잔뜩 흐린 걸 보니 하루 종일 마음도 조금 가라앉았다.",
-      "날씨 탓으로 돌리면 조금은 덜 무거워져서 다행이다.",
-      "오늘은 따뜻한 차 한 잔으로 하루를 넘겨 보려 한다."
+      "하늘이 잔뜩 흐린 걸 보니 마음도 조금 가라앉아요.",
+      "흐린 날이면 소파에 붙어 있던 아이 털이 생각나요.",
+      "오늘은 그 털이 남은 담요를 한 번 털어 봤어요."
     ]
   },
   {
     season: "spring", weather: "clear", time: "day",
     lines: [
-      "따뜻한 바람이 불길래 잠깐 걸으려고 나왔는데 괜히 멍하니 서 있었다.",
-      "봄 냄새가 나면 유독 지난 일들이 더 또렷하게 떠오른다.",
-      "오늘은 그냥 이 계절을 온몸으로 받아 두기로 했다."
+      "따뜻한 바람이 불길래 잠깐 걸으려고 나왔어요.",
+      "봄 냄새가 나면 유독 같이 산책하던 길이 더 또렷해져요.",
+      "오늘은 그 길을 천천히 끝까지 걸어 봤어요."
     ]
   },
   {
     season: "spring", weather: "rain", time: "any",
     lines: [
-      "봄비가 내려서 공기가 괜히 조금 더 촉촉하다.",
-      "비 오는 날은 유독 집에 가고 싶은 마음이 커진다.",
-      "오늘은 따뜻하게 씻고 일찍 누워 보려 한다."
+      "봄비가 내려서 공기가 괜히 조금 더 촉촉해요.",
+      "비 오는 날이면 발바닥을 닦아 주던 생각이 나요.",
+      "오늘은 창가에 앉아 그 소리를 한참 듣다가 일어났어요."
     ]
   },
   {
     season: "summer", weather: "rain", time: "night",
     lines: [
-      "장마철 습한 밤은 왜 이렇게 잠이 안 오는지 모르겠다.",
-      "선풍기 소리만 한참 듣다가 결국 휴대폰을 집어 들었다.",
-      "오늘은 창문 조금 열어 두고 일찍 자 보려고 한다."
+      "장마철 습한 밤은 왜 이렇게 생각이 많은지 모르겠어요.",
+      "천둥이 칠 때면 이불 속으로 숨던 아이가 떠올라요.",
+      "오늘은 아이가 좋아하던 담요를 꺼내 두었어요."
     ]
   },
   {
     season: "summer", weather: "clear", time: "evening",
     lines: [
-      "퇴근길 해가 아직 남아 있어서 저녁인지도 잠깐 헷갈렸다.",
-      "해가 길수록 집에 가는 길이 더 멀게만 느껴진다.",
-      "오늘은 냉장고에 있는 걸로 대충 먹고 일찍 쉬려 한다."
+      "저녁이 되었는데도 해가 남아 있어서 잠깐 헷갈렸어요.",
+      "해가 길수록 같이 산책하던 저녁이 더 생각나요.",
+      "오늘은 집에 가는 길을 평소보다 조금 천천히 걸었어요."
     ]
   },
   {
     season: "autumn", weather: "clear", time: "evening",
     lines: [
-      "퇴근길에 차가운 공기가 불어서 이제 가을도 끝나가는구나 싶었다.",
-      "낮에는 아직 따뜻한데 저녁만 되면 괜히 몸이 움츠러든다.",
-      "오늘은 겉옷 잘 챙겨 입었다는 걸 위안 삼으며 집으로 간다."
+      "집에 가는 길에 찬 공기가 불어서 가을도 끝나가는구나 싶었어요.",
+      "낙엽 밟는 소리를 좋아하던 아이가 생각났어요.",
+      "오늘은 겉옷 주머니에 손을 넣은 채 그 길을 걸었어요."
     ]
   },
   {
     season: "any", weather: "snow", time: "any",
     lines: [
-      "잘 자다 눈 소리에 눈을 떴다.",
-      "창밖이 조용히 하얗게 덮인 걸 보니 괜히 마음이 놓인다.",
-      "오늘은 길 미끄럽다고 들었으니 조금 일찍 나가려 한다."
+      "잘 자다 눈 소리에 눈을 떴어요.",
+      "눈 위에 찍히던 작은 발자국이 생각났어요.",
+      "오늘은 그 발자국을 떠올리며 창밖을 한참 봤어요."
     ]
   },
   {
     season: "any", weather: "any", time: "night",
     lines: [
-      "잠자리에 누웠는데 낮에 했던 말이 자꾸 떠오른다.",
-      "그냥 넘길걸 그랬나 싶다가도, 그땐 그게 최선이었겠지 한다.",
-      "오늘은 여기까지만 생각하고 그냥 눈을 감아 보려 한다."
+      "자려고 불을 끄면 그제야 하루가 끝난 기분이 들어요.",
+      "그때가 제일 조용해서 그런지 아이 생각이 제일 많이 나요.",
+      "오늘도 잘 자라고 한 번 말해 보고 눈을 감아요."
     ]
   },
   {
     season: "any", weather: "any", time: "night",
     lines: [
-      "밤 11시가 넘으면 괜히 오래된 대화창을 다시 열어보게 된다.",
-      "보내지 않을 문장을 썼다가 지우고, 그냥 스크롤만 내려 본다.",
-      "한참 만에 닫으면서 오늘은 이걸로 충분하다고 생각한다."
+      "잠자리에 누웠는데 현관 소리가 자꾸 떠올라요.",
+      "택배 소리만 나도 한 번씩 귀를 기울이게 돼요.",
+      "그게 이상한 게 아니라고, 오늘도 스스로에게 말해 봐요."
+    ]
+  },
+  {
+    season: "any", weather: "any", time: "night",
+    lines: [
+      "밤 11시가 넘으면 괜히 예전 동영상을 다시 틀어 봐요.",
+      "소리 없는 화면인데도 꼬리 흔드는 게 다 보여요.",
+      "한참 보다가 끄고, 오늘은 이걸로 충분하다고 생각해요."
     ]
   },
   {
     season: "any", weather: "any", time: "evening",
     lines: [
-      "현관문을 닫고 신발을 벗자마자 한숨이 먼저 나왔다.",
-      "누가 뭐라고 한 것도 아닌데 하루 종일 꽤 애썼나 보다.",
-      "씻고 물 한 잔 마시고 오늘은 일찍 눕기로 했다."
+      "현관문을 열고 들어오자마자 습관처럼 바닥을 봐요.",
+      "그 자리를 비워 둔 게 아닌데도 자꾸 비어 보여요.",
+      "오늘은 그 자리에 아이가 좋아하던 간식을 한 조각 놓아 두었어요."
     ]
   },
   {
     season: "any", weather: "any", time: "day",
     lines: [
-      "점심 뭐 먹었냐는 카톡에 괜히 오래 답장을 보게 됐다.",
-      "별거 아닌 대화였는데 그게 오늘 제일 나아 보이는 순간이었다.",
-      "나도 누군가한테 먼저 물어봐 줘야겠다."
+      "점심시간에 아무 생각 없이 동물 영상을 보다가 멈췄어요.",
+      "비슷한 색깔의 아이를 보면 괜히 오래 보게 돼요.",
+      "오늘은 그 화면을 닫고 우리 아이 사진을 한 장 열어 봤어요."
     ]
   },
   {
     season: "any", weather: "any", time: "night",
     lines: [
-      "주말 내내 아무것도 안 했는데 왜 월요일이 벌써 다가오는지 모르겠다.",
-      "쉬어도 쉰 것 같지 않아서 조금 억울하다.",
-      "오늘은 아무 기대 없이 그냥 하루만 버텨 보려 한다."
+      "이름을 부르던 습관이 아직 남아 있어요.",
+      "혼잣말처럼 한 번 부르고 나면 괜히 웃음이 나요.",
+      "그 이름을 부르는 일은 앞으로도 그대로 두기로 했어요."
     ]
   },
   {
     season: "any", weather: "cloudy", time: "any",
     lines: [
-      "회의 때 하려던 말을 결국 삼켰다.",
-      "집에 와서 그 장면을 몇 번이나 되감아 보게 된다.",
-      "다음엔 짧게라도 꺼내 보자고 마음먹어 둔다."
-    ]
-  },
-  {
-    season: "any", weather: "any", time: "night",
-    lines: [
-      "괜찮냐는 말에 반사적으로 괜찮다고 대답했다.",
-      "설명하기 귀찮아서였는지, 나도 내 맘이 뭔지 몰라서였는지 모르겠다.",
-      "그래도 메모장에 오늘 좀 버거웠다고 한 줄 적어 둔다."
-    ]
-  },
-  {
-    season: "any", weather: "clear", time: "any",
-    lines: [
-      "하루 종일 아무 생각 없이 폰만 들여다본 날이다.",
-      "쉬려고 했는데 오히려 더 피곤해진 게 이상하다.",
-      "오늘은 폰을 조금 멀리 두고 그냥 눈부터 감아 보려 한다."
-    ]
-  },
-  {
-    season: "any", weather: "any", time: "night",
-    lines: [
-      "불을 다 끄고 나면 그제야 하루가 끝난 기분이 든다.",
-      "그때가 제일 조용해서 그런지 이상하게 생각이 많아진다.",
-      "물 한 잔 마시고 오늘 얘기는 여기서 접어 두려 한다."
+      "아침에 눈을 뜨면 침대 옆을 한 번 내려다보게 돼요.",
+      "그 자리가 비어 있다는 게 아직도 낯설어요.",
+      "오늘은 그 옆자리에 손을 한 번 얹어 보고 일어났어요."
     ]
   },
   {
     season: "any", weather: "any", time: "any",
     lines: [
-      "잘 지내냐는 말이 제일 어려운 것 같다.",
-      "잘 지내고는 싶은데 잘 지내는 게 뭔지 모르겠어서.",
-      "오늘은 그냥 무사히 잠드는 걸 잘 지내는 걸로 하려 한다."
+      "괜찮아졌냐는 말에 그냥 웃어 넘겼어요.",
+      "아이 생각이 덜 나는 날도 있고, 아닌 날도 있는 것 같아요.",
+      "오늘은 아닌 날 쪽이라 조금만 천천히 지내 보려고요."
     ]
   },
   {
     season: "any", weather: "any", time: "morning",
     lines: [
-      "알람을 끄고 5분만 더 하고 누웠는데 결국 30분이 지났다.",
-      "이런 아침은 대개 시작부터 하루가 조금 무겁다.",
-      "오늘은 대충이라도 챙겨 먹고 나가 보려 한다."
+      "알람을 끄고 5분만 더 누워 있었어요.",
+      "그런 아침마다 발밑에 와서 재촉하던 아이가 떠올라요.",
+      "오늘은 그 덕분에 일찍 일어났다며 혼자 웃어 봤어요."
+    ]
+  },
+  {
+    season: "any", weather: "any", time: "any",
+    lines: [
+      "산책길에서 마주친 강아지를 한참 바라봤어요.",
+      "예전에는 그냥 지나쳤을 아이인데 오늘은 괜히 반가웠어요.",
+      "인사하고 나니 마음이 조금 가벼워져서 그 길을 더 걸었어요."
+    ]
+  },
+  {
+    season: "any", weather: "any", time: "any",
+    lines: [
+      "처음 만난 날 사진을 다시 꺼내 봤어요.",
+      "그때는 이렇게 오래 함께할 줄도, 이렇게 그리울 줄도 몰랐어요.",
+      "그래도 그날 그 아이를 고른 건 잘한 일이었다고 생각해요."
+    ]
+  },
+  {
+    season: "any", weather: "any", time: "any",
+    lines: [
+      "기억이 조금씩 흐려지는 게 무서울 때가 있어요.",
+      "그래도 사진첩과 영상이 그 자리를 대신 지켜 주고 있어요.",
+      "오늘은 그중에 제일 좋아하는 사진 한 장을 골라 두었어요."
+    ]
+  },
+  {
+    season: "any", weather: "any", time: "evening",
+    lines: [
+      "현관문을 닫고 신발을 벗자마자 한숨이 먼저 나왔어요.",
+      "오늘은 유난히 아이가 보고 싶은 저녁이에요.",
+      "씻고 물 한 잔 마시고, 사진 한 장 보다가 일찍 눕기로 했어요."
     ]
   }
 ]);
@@ -447,12 +537,12 @@ export function pickSeedCopySet(postDate, context = null) {
   return chosen.lines.slice();
 }
 
-// 워커 초안에 브런치 톤 3줄(`instagram.lines`)이 있으면 그걸 쓰고,
-// 없으면(현재) 계절·시간·서울 날씨 컨텍스트에 맞는 정적 시드 세트를 고른다.
+// 워커 초안에 3줄(`instagram.lines`)이 있고 반려동물 전용 필터를 통과하면 그걸 쓰고,
+// 없으면 계절·시간·서울 날씨 컨텍스트에 맞는 머무는 편지 시드 세트를 고른다.
 export function resolveFadeinLines(draft, postDate, context = null) {
   const ig = draft?.instagram || {};
-  const aiLines = Array.isArray(ig.lines) ? ig.lines.map(normalizeFadeinLine).filter(Boolean) : [];
-  if (aiLines.length === 3 && aiLines.every((line) => Array.from(line).length <= MAX_FADEIN_LINE_CHARS)) {
+  const aiLines = filterPetFadeinLines(ig.lines);
+  if (aiLines) {
     return { lines: aiLines, source: "ai_lines", context };
   }
   return { lines: pickSeedCopySet(postDate, context), source: "seed_pool", context };
@@ -468,78 +558,43 @@ function pickFadeinFontSize(maxChars) {
   return 42;
 }
 
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function next() {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function starPath(cx, cy, r) {
-  return `M ${cx} ${cy - r} Q ${cx} ${cy} ${cx + r} ${cy} Q ${cx} ${cy} ${cx} ${cy + r} Q ${cx} ${cy} ${cx - r} ${cy} Q ${cx} ${cy} ${cx} ${cy - r} Z`;
-}
-
-function buildStarsSvg() {
-  const rand = mulberry32(20261226);
-  const parts = [];
-  for (let i = 0; i < 64; i += 1) {
-    const x = Math.round(rand() * SLIDE_WIDTH);
-    const y = Math.round(30 + rand() * 1540);
-    const inTextZone = x > 110 && x < 970 && y > 380 && y < 1400;
-    const r = 0.9 + rand() * 1.9;
-    const alpha = Math.min(0.72, (0.22 + rand() * 0.5) * (inTextZone ? 0.55 : 1));
-    parts.push(
-      `<circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" fill="rgba(245, 238, 220, ${alpha.toFixed(2)})"/>`
-    );
+// 공식 로고 마크(downloads/meomuneun-logo-v2-open-flat.png 에서 투명 배경으로 추출)를 data URI로 읽는다.
+function loadLogoDataUri() {
+  try {
+    const logoPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "assets", "logo-meomuneun.png");
+    if (fs.existsSync(logoPath)) {
+      return `data:image/png;base64,${fs.readFileSync(logoPath).toString("base64")}`;
+    }
+  } catch (error) {
+    console.log(`로고 이미지 로드 실패(워드마크만 표시): ${error?.message || error}`);
   }
-  const sparklePoints = [
-    [188, 218, 13],
-    [884, 262, 11],
-    [780, 520, 8],
-    [244, 742, 8],
-    [866, 936, 7],
-    [152, 1250, 9],
-    [922, 1388, 8],
-    [468, 128, 6]
-  ];
-  for (const [x, y, r] of sparklePoints) {
-    parts.push(`<path d="${starPath(x, y, r)}" fill="rgba(212, 163, 89, 0.62)"/>`);
-  }
-  return `<svg class="stars" width="${SLIDE_WIDTH}" height="${SLIDE_HEIGHT}" viewBox="0 0 ${SLIDE_WIDTH} ${SLIDE_HEIGHT}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${parts.join("")}</svg>`;
+  return "";
 }
 
-function buildMoonSvg() {
-  return `<svg class="moon" width="${SLIDE_WIDTH}" height="640" viewBox="0 0 ${SLIDE_WIDTH} 640" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <defs>
-    <radialGradient id="fadeinMoonGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ead0a0" stop-opacity="0.36"/>
-      <stop offset="45%" stop-color="#d4a359" stop-opacity="0.11"/>
-      <stop offset="100%" stop-color="#d4a359" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="fadeinMoonFill" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f0d7a3"/>
-      <stop offset="100%" stop-color="#c9964c"/>
-    </linearGradient>
-    <mask id="fadeinMoonMask" maskUnits="userSpaceOnUse" x="470" y="232" width="140" height="140">
-      <rect x="470" y="232" width="140" height="140" fill="#000000"/>
-      <circle cx="540" cy="302" r="48" fill="#ffffff"/>
-      <circle cx="561" cy="290" r="40.5" fill="#000000"/>
-    </mask>
-  </defs>
-  <circle cx="540" cy="302" r="236" fill="url(#fadeinMoonGlow)"/>
-  <rect x="470" y="232" width="140" height="140" fill="url(#fadeinMoonFill)" mask="url(#fadeinMoonMask)"/>
-</svg>`;
+// 카드 위쪽에 은은하게 놓는 머무는 편지 로고 마크(열린 아치 + 앉은 강아지 + 하트 + 편지 봉투)
+function buildLogoHtml() {
+  const dataUri = loadLogoDataUri();
+  if (!dataUri) return "";
+  return `<img class="mark" src="${dataUri}" alt="" aria-hidden="true" />`;
 }
+
+// 종이 질감용 미세 노이즈 (외부 파일 없이 인라인 SVG feTurbulence)
+const PAPER_GRAIN_URI =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E";
 
 function buildBrandHtml() {
-  return `<footer class="brand"><span class="star" aria-hidden="true">✦</span>${WATERMARK_TEXT}</footer>`;
+  return [
+    `<div class="brand-rule" aria-hidden="true"></div>`,
+    `<div class="brand-dot" aria-hidden="true"></div>`,
+    `<footer class="brand">${escapeHtml(WATERMARK_TEXT)}</footer>`,
+    `<div class="handle">${escapeHtml(DEARPET_BRAND.handleAt)}</div>`
+  ].join("\n  ");
 }
 
+// 머무는 편지 비주얼: 따뜻한 스튜디오 석고 베이지(#e8e2d8 / 카드 #f5f0e8)
+// + 에스프레소 브라운(#2f2923) + 앤틱 골드(#b08d57) / 버건디(#6e2c2e) 포인트.
 export function buildFadeinBgHtml() {
+  const c = DEARPET_BRAND.colors;
   return `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -548,33 +603,64 @@ export function buildFadeinBgHtml() {
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: ${SLIDE_WIDTH}px; height: ${SLIDE_HEIGHT}px; overflow: hidden; }
-  body { position: relative; background: #060a15; -webkit-font-smoothing: antialiased; }
-  .sky {
+  body { position: relative; background: ${c.background}; -webkit-font-smoothing: antialiased; }
+  .paper {
     position: absolute; inset: 0;
     background:
-      radial-gradient(circle 560px at 50% 20%, rgba(228, 189, 123, 0.16) 0%, rgba(228, 189, 123, 0.05) 42%, rgba(228, 189, 123, 0) 72%),
-      radial-gradient(ellipse 130% 42% at 50% 106%, rgba(212, 163, 89, 0.13) 0%, rgba(212, 163, 89, 0.04) 45%, rgba(212, 163, 89, 0) 75%),
-      linear-gradient(180deg, #060a15 0%, #0a1124 26%, #101a33 52%, #162240 68%, #0a1020 100%);
+      radial-gradient(ellipse 940px 780px at 50% 13%, rgba(253, 249, 241, 0.92) 0%, rgba(253, 249, 241, 0) 64%),
+      radial-gradient(ellipse 112% 58% at 50% 108%, rgba(176, 141, 87, 0.17) 0%, rgba(176, 141, 87, 0) 72%),
+      linear-gradient(180deg, #ece6db 0%, ${c.background} 42%, #e2dbce 74%, #d8d0c1 100%);
   }
-  .stars { position: absolute; top: 0; left: 0; display: block; }
-  .moon { position: absolute; top: 0; left: 0; display: block; }
+  .grain {
+    position: absolute; inset: 0; opacity: 0.05; mix-blend-mode: multiply;
+    background-image: url("${PAPER_GRAIN_URI}"); background-size: 240px 240px;
+  }
+  .halo {
+    position: absolute; left: 50%; top: 52px; width: 560px; height: 560px; margin-left: -280px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 252, 246, 0.72) 0%, rgba(255, 252, 246, 0) 68%);
+  }
+  .mark {
+    position: absolute; left: 50%; top: 142px; width: 236px; height: auto;
+    transform: translateX(-50%); opacity: 0.9;
+  }
+  .rule {
+    position: absolute; left: 50%; top: 468px; width: 76px; height: 1.5px; margin-left: -38px;
+    background: linear-gradient(90deg, rgba(176, 141, 87, 0), rgba(176, 141, 87, 0.9), rgba(176, 141, 87, 0));
+  }
   .vignette {
     position: absolute; inset: 0; pointer-events: none;
-    background: radial-gradient(ellipse 118% 88% at 50% 46%, rgba(0, 0, 0, 0) 54%, rgba(2, 5, 12, 0.58) 100%);
+    background: radial-gradient(ellipse 122% 92% at 50% 44%, rgba(47, 41, 35, 0) 56%, rgba(47, 41, 35, 0.14) 100%);
+  }
+  .brand-rule {
+    position: absolute; left: 50%; top: 1478px; width: 156px; height: 1px; margin-left: -78px;
+    background: linear-gradient(90deg, rgba(176, 141, 87, 0), rgba(176, 141, 87, 0.75), rgba(176, 141, 87, 0));
+  }
+  .brand-dot {
+    position: absolute; left: 50%; top: 1473px; width: 11px; height: 11px; margin-left: -5.5px;
+    border-radius: 50%; background: ${c.burgundy};
+    box-shadow: 0 0 0 3px rgba(232, 226, 216, 0.92);
   }
   .brand {
-    position: absolute; left: 0; right: 0; top: 1548px; text-align: center;
-    font-family: ${SANS_FONT_STACK};
-    font-size: 28px; font-weight: 500; letter-spacing: 0.3em;
-    color: rgba(245, 238, 220, 0.52);
+    position: absolute; left: 0; right: 0; top: 1504px; text-align: center;
+    font-family: ${SERIF_FONT_STACK};
+    font-size: 42px; font-weight: 500; letter-spacing: 0.42em; text-indent: 0.42em;
+    color: rgba(47, 41, 35, 0.9);
   }
-  .brand .star { color: rgba(212, 163, 89, 0.8); font-size: 20px; letter-spacing: 0; margin-right: 14px; vertical-align: 2px; }
+  .handle {
+    position: absolute; left: 0; right: 0; top: 1582px; text-align: center;
+    font-family: ${SANS_FONT_STACK};
+    font-size: 22px; font-weight: 500; letter-spacing: 0.24em; text-indent: 0.24em;
+    color: rgba(110, 99, 87, 0.95);
+  }
 </style>
 </head>
 <body>
-  <div class="sky"></div>
-  ${buildStarsSvg()}
-  ${buildMoonSvg()}
+  <div class="paper"></div>
+  <div class="halo"></div>
+  ${buildLogoHtml()}
+  <div class="rule"></div>
+  <div class="grain"></div>
   <div class="vignette"></div>
   ${buildBrandHtml()}
 </body>
@@ -604,21 +690,21 @@ export function buildFadeinLinesHtml(lines, visibleIndex) {
   html, body { width: ${SLIDE_WIDTH}px; height: ${SLIDE_HEIGHT}px; overflow: hidden; background: transparent; }
   body { position: relative; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
   .stage {
-    position: absolute; left: 110px; right: 110px; top: 380px; height: 1020px;
+    position: absolute; left: 108px; right: 108px; top: 492px; height: 890px;
     display: flex; align-items: center; justify-content: center;
   }
-  .lines { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 46px; text-align: center; }
+  .lines { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 44px; text-align: center; }
   .line {
     width: 100%;
-    font-family: ${SANS_FONT_STACK};
-    font-weight: 600;
-    line-height: 1.5;
-    letter-spacing: -0.02em;
-    color: #f6f1e6;
+    font-family: ${SERIF_FONT_STACK};
+    font-weight: 500;
+    line-height: 1.56;
+    letter-spacing: -0.012em;
+    color: ${DEARPET_BRAND.colors.espresso};
     word-break: keep-all;
     overflow-wrap: break-word;
     text-wrap: balance;
-    text-shadow: 0 3px 26px rgba(2, 5, 12, 0.62), 0 1px 3px rgba(2, 5, 12, 0.55);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
   }
   .line.hidden { visibility: hidden; }
 </style>
@@ -816,8 +902,8 @@ async function runRenderMode() {
             octx.drawImage(srcCanvas, 0, 246, 1080, 1350, 0, 0, outW, outH);
           } else {
             const bg = octx.createLinearGradient(0, 0, 0, outH);
-            bg.addColorStop(0, "#141b2d");
-            bg.addColorStop(1, "#202a42");
+            bg.addColorStop(0, "#ece6db");
+            bg.addColorStop(1, "#d8d0c1");
             octx.fillStyle = bg;
             octx.fillRect(0, 0, outW, outH);
 
