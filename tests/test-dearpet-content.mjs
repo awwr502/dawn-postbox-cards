@@ -247,6 +247,12 @@ const petDesc = metaPet.snippet.description;
 check("G16. 쇼츠 캡션 끝에 댓글·저장 유도 CTA 한 줄 포함(중복 없음)", petDesc.includes(yt.ENGAGEMENT_CTA) && petDesc.split(yt.ENGAGEMENT_CTA).length === 2 && metaNull.snippet.description.includes(yt.ENGAGEMENT_CTA) && yt.appendEngagementCta(petIg.caption) === `${petIg.caption}\n${yt.ENGAGEMENT_CTA}` && yt.appendEngagementCta(`x\n${yt.ENGAGEMENT_CTA}`) === `x\n${yt.ENGAGEMENT_CTA}`);
 check("G17. 캡션 CTA 문구: 댓글·저장 신호 포함 · 금지어 없음 · 반려동물 전용", /댓글/.test(yt.ENGAGEMENT_CTA) && /저장/.test(yt.ENGAGEMENT_CTA) && !BANNED.test(yt.ENGAGEMENT_CTA) && PET_CUE.test(yt.ENGAGEMENT_CTA));
 check("G18. 쇼츠 필터: 별·밤하늘·무지개 · 괜찮아요 상투구 거절", ["별이 유난히 맑게 보이는 밤이에요", "밤하늘을 봐요", "달빛이 예뻐요", "은하수 아래 아이", "무지개다리", "아이 생각이 나도 괜찮아요", "잘 하셨어요"].every((t) => !yt.isPetLossCopySafe(t)));
+const ytUploadState = yt.loadYoutubeUploadState(ROOT);
+check("G19. YouTube KST 날짜 중복 가드: 2026-12-28은 이미 업로드로 스킵 · 2026-12-29는 진행", yt.isYoutubeUploadedDate(ytUploadState, "2026-12-28") && !yt.isYoutubeUploadedDate(ytUploadState, "2026-12-29"));
+check("G20. 업로드 성공 날짜 기록: 새 날짜 추가 + 중복 제거", (() => {
+  const next = yt.addYoutubeUploadedDate(ytUploadState, "2026-12-29");
+  return next.uploaded_dates.includes("2026-12-28") && next.uploaded_dates.includes("2026-12-29") && !yt.isYoutubeUploadedDate(ytUploadState, "2026-12-29");
+})());
 
 console.log(`\n===== RESULT: ${pass} PASS / ${fail} FAIL =====`);
 if (fail > 0) {

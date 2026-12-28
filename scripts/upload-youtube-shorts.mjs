@@ -74,6 +74,46 @@ export function appendEngagementCta(caption) {
   if (base.includes("댓글에 조용히")) return base;
   return `${base}\n${ENGAGEMENT_CTA}`;
 }
+
+// ---- YouTube KST 날짜 중복 업로드 가드 -------------------------------------
+// 같은 KST 날짜에 이미 업로드한 기록이 있으면 다시 올리지 않는다.
+// 기록 파일은 workflow가 커밋해 다음 실행에서도 유지된다.
+const YT_UPLOAD_STATE_FILE = "youtube-uploaded.json";
+function isIsoKstDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || "").trim());
+}
+function youtubeUploadStatePath(baseDir = process.cwd()) {
+  return path.join(baseDir, "generated-cards", YT_UPLOAD_STATE_FILE);
+}
+export function loadYoutubeUploadState(baseDir = process.cwd()) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(youtubeUploadStatePath(baseDir), "utf8"));
+    const dates = Array.isArray(parsed?.uploaded_dates) ? parsed.uploaded_dates.map((d) => String(d).trim()).filter(isIsoKstDate) : [];
+    return { ...parsed, uploaded_dates: Array.from(new Set(dates)).sort() };
+  } catch {
+    return { uploaded_dates: [] };
+  }
+}
+export function saveYoutubeUploadState(state, baseDir = process.cwd()) {
+  const dates = Array.isArray(state?.uploaded_dates) ? state.uploaded_dates.map((d) => String(d).trim()).filter(isIsoKstDate) : [];
+  const payload = { uploaded_dates: Array.from(new Set(dates)).sort(), updated_at: new Date().toISOString() };
+  const target = youtubeUploadStatePath(baseDir);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  return payload;
+}
+export function isYoutubeUploadedDate(state, postDate) {
+  const date = String(postDate || "").trim();
+  if (!isIsoKstDate(date)) return false;
+  const dates = Array.isArray(state?.uploaded_dates) ? state.uploaded_dates.map((d) => String(d).trim()) : [];
+  return dates.includes(date);
+}
+export function addYoutubeUploadedDate(state, postDate) {
+  const date = String(postDate || "").trim();
+  const dates = Array.isArray(state?.uploaded_dates) ? state.uploaded_dates.map((d) => String(d).trim()).filter(isIsoKstDate) : [];
+  if (isIsoKstDate(date) && !dates.includes(date)) dates.push(date);
+  return { ...state, uploaded_dates: Array.from(new Set(dates)).sort() };
+}
 const YOUTUBE_TAGS = ["Shorts", "머무는편지", "먼저떠나간아이", "펫로스", "펫로스위로", "반려견추모", "반려묘추모", "반려동물추모"];
 const DESCRIPTION_FOOTER = [
   "🐾 먼저 떠나간 아이에게, 다 못 전한 말이 있다면",
@@ -282,6 +322,11 @@ async function main() {
   }
 
   const postDate = String(process.env.POST_DATE || "").trim() || getKstDateString();
+  const uploadState = loadYoutubeUploadState();
+  if (isYoutubeUploadedDate(uploadState, postDate)) {
+    log(`YouTube Shorts already uploaded for ${postDate} (KST) — skipping duplicate upload.`);
+    return;
+  }
   const mp4Path = path.resolve(process.cwd(), "generated-cards", `${postDate}.mp4`);
 
   if (!fs.existsSync(mp4Path)) {
@@ -326,6 +371,8 @@ async function main() {
     log(`Upload status: ${uploaded.status.uploadStatus}`);
   }
   log(`Shorts URL: https://youtube.com/shorts/${videoId}`);
+  saveYoutubeUploadState(addYoutubeUploadedDate(uploadState, postDate));
+  log(`Recorded YouTube upload date (KST): ${postDate}`);
 
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `yt_video_id=${videoId}\n`);
