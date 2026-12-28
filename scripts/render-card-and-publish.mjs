@@ -150,14 +150,15 @@ export function normalizeFadeinLine(raw) {
 export const PET_LOSS_FORBIDDEN_PATTERNS = Object.freeze([
   /타로|운세|사주|궁합|별자리/,
   /연애|짝사랑|남자친구|여자친구|소개팅|썸타/,
-  /출근|퇴근|야근|회의|상사|동료|팀장|부장|월급|직장/,
-  /하늘나라|무지개\s*다리|구름\s*위|별이\s*되었|하늘\s*위에서|지켜보고\s*있|하늘에서.*(?:답장|편지|말)|영적\s*소통/,
+  /출근|야근|회의|상사|동료|팀장|부장|월급|직장/,
+  /하늘나라|무지개|구름\s*위|별(?:이|을|빛|처럼)|밤하늘|달빛|은하수|하늘\s*위에서|지켜보고\s*있|하늘에서.*(?:답장|편지|말)|영적\s*소통/,
+  /괜찮아요|괜찮아질\s*거예요|잘\s*하셨어요|다\s*이해해요|시간이\s*해결해\s*줄|자책하지\s*마세요|힘내세요/,
   /새벽우체통|dawn_postbox/i
 ]);
 
 // 먼저 떠나간 반려동물을 그리워하는 글이 맞는지 확인하는 최소 단서(하나라도 있어야 통과).
 export const PET_LOSS_THEME_PATTERN =
-  /(아이|반려|강아지|고양이|산책|현관|밥그릇|물그릇|목줄|발바닥|발자국|꼬리|털|사진첩|동영상|간식|장난감|담요|침대\s*옆|소파|쓰다듬|안아|그리움|그리워|보고\s*싶|빈\s*자리|떠나보|이름|집사|보호자|발소리|반겨|재촉)/;
+  /(아이|반려|강아지|고양이|산책|산책줄|현관|밥그릇|물그릇|목줄|발바닥|발자국|발톱|꼬리|털|사진첩|동영상|사진|간식|장난감|담요|이불\s*(?:끝|속|위)|침대\s*옆|소파|방석|슬리퍼|양말|삑삑이|청소기|택배|우산|알람|신발장|문고리|쓰다듬|안아|그리움|그리워|보고\s*싶|빈\s*자리|떠나보|이름|집사|보호자|발소리|반겨|재촉)/;
 
 export function isPetLossCopySafe(text) {
   const s = String(text ?? "").trim();
@@ -259,62 +260,28 @@ export async function buildCopyContext(postDate, now = new Date()) {
   };
 }
 
-// 머무는 편지 전용 짧은 3줄 위로 에세이 (해요체).
-// 구조: 1줄 = 아이와 이어진 구체적 장면, 2줄 = 담백한 그리움, 3줄 = 오늘을 이어 가는 작은 정리.
-// 타로·연애·직장·일반 위로 문구는 넣지 않고, "하늘나라에서 말하고 있다" 같은 초자연적 단정도 쓰지 않는다.
-// 태그(season / weather / time)로 계절·날씨·시간대에 맞는 세트를 고른다.
-// 워커 초안에 `instagram.lines`(3줄)가 있고 반려동물 전용 필터를 통과하면 그쪽을 우선 쓰고, 없으면 이 풀을 쓴다.
+// 머무는 편지 전용 짧은 3줄 문구 (해요체).
+// 2026-12-28: 공개 표본 59개에서 뽑은 TOP 5 패턴을 요일 순환(1일 1회 · 주 7회)으로 쓴다.
+//   월·목 = 몸이 먼저 움직이는 잔상(2회/주), 화 = 피식 웃는 구체 기억 / 사물 습관(1~2회/주),
+//   수 = 미안함 → 아이 시선 관찰(1~2회/주), 금 = 그날의 단서(1회/주), 토 = 답 없는 짧은 질문(1회/주),
+//   일 = 이름 한 번 불러 주세요(1회/주 고정글 결 · 매일 쓰지 않는다).
+// 각 세트는 구체적인 생활 물건·장면을 품고, 추상적인 밤하늘·별·무지개 표현과
+// 뻔한 위로 문구('괜찮아요' 등)는 쓰지 않는다.
+export const DEARPET_PATTERN_LABELS = Object.freeze({
+  afterimage: "몸이 먼저 움직이는 잔상",
+  funny: "피식 웃는 구체 기억 / 사물 습관",
+  guilt: "미안함 → 아이 시선 관찰",
+  clue: "그날의 단서",
+  question: "답 없는 짧은 질문",
+  name: "이름 한 번 불러 주세요"
+});
+// getUTCDay() 기준 일~토. 월 afterimage, 화 funny, 수 guilt, 목 afterimage, 금 clue, 토 question, 일 name.
+export const DEARPET_WEEKDAY_PATTERN = Object.freeze(["name", "afterimage", "funny", "guilt", "afterimage", "clue", "question"]);
+// 태그(pattern / season / weather / time)로 날짜와 계절·날씨·시간대에 맞는 세트를 고른다.
 export const SEED_COPY_SETS = Object.freeze([
+  // ── 몸이 먼저 움직이는 잔상 (8개 · 주 2회) ────────────────────────────────
   {
-    season: "any", weather: "any", time: "evening",
-    lines: [
-      "산책 가던 시간만 되면 아직도 현관 쪽을 보게 되는 날이 있어요.",
-      "그게 이상한 게 아니라 오래 사랑했다는 뜻이에요.",
-      "오늘도 그 자리에 잠시 서 있다가 다시 불을 켜요."
-    ]
-  },
-  {
-    season: "any", weather: "any", time: "any",
-    lines: [
-      "사진첩을 넘기다 멈추는 순간이 있어요.",
-      "웃고 있는 얼굴이 아직도 선명하죠.",
-      "기억 속에서 아이는 늘 거기 있어요."
-    ]
-  },
-  {
-    season: "winter", weather: "clear", time: "night",
-    lines: [
-      "창문에 김이 서린 걸 보니 오늘도 제법 추운 밤이에요.",
-      "추운 날이면 배를 따뜻하게 대 주던 아이가 생각나요.",
-      "오늘은 따뜻한 이불 속에서 그 기억을 한 번 꺼내 봐요."
-    ]
-  },
-  {
-    season: "winter", weather: "clear", time: "night",
-    lines: [
-      "밤 공기가 차가워서 숨을 쉴 때마다 하얗게 보여요.",
-      "이런 밤에는 산책할 때 발을 동동 구르던 아이가 떠올라요.",
-      "오늘은 그때보다 조금 더 두꺼운 외투를 꺼내 두었어요."
-    ]
-  },
-  {
-    season: "winter", weather: "clear", time: "night",
-    lines: [
-      "별이 유난히 맑게 보이는 밤이에요.",
-      "이런 밤이면 창가 자리를 차지하고 앉아 있던 아이가 생각나요.",
-      "오늘은 그 자리에 앉아 잠깐 같이 밖을 봤어요."
-    ]
-  },
-  {
-    season: "winter", weather: "clear", time: "night",
-    lines: [
-      "손이 시려서 주머니에 꽁꽁 넣고 걸었어요.",
-      "차가운 바닥에 배를 대고 자던 아이가 생각났어요.",
-      "오늘은 집에 오자마자 따뜻한 물로 손부터 씻었어요."
-    ]
-  },
-  {
-    season: "winter", weather: "any", time: "night",
+    pattern: "afterimage", season: "any", weather: "any", time: "evening",
     lines: [
       "집에 돌아와 손을 씻으면 아직도 밥그릇을 먼저 보게 돼요.",
       "물은 이틀에 한 번 갈아 주는 버릇이 아직 남아 있어요.",
@@ -322,187 +289,245 @@ export const SEED_COPY_SETS = Object.freeze([
     ]
   },
   {
-    season: "winter", weather: "cloudy", time: "night",
+    pattern: "afterimage", season: "spring", weather: "rain", time: "day",
     lines: [
-      "해가 일찍 지는 만큼 오늘은 집에 일찍 들어왔어요.",
-      "문을 열 때마다 반겨 주던 발소리가 아직 귀에 남아 있어요.",
-      "오늘은 그 소리를 생각하며 천천히 저녁을 챙겨 먹어요."
+      "우산 꽂이에 아이의 작은 우산이 아직 꽂혀 있어요.",
+      "비 오는 날만 되면 그 우산을 안 보이게 밀어 둬요.",
+      "다음 날 아침이면 또 제자리에 돌려 놓는 나예요."
     ]
   },
   {
-    season: "winter", weather: "any", time: "day",
+    pattern: "afterimage", season: "any", weather: "any", time: "night",
     lines: [
-      "해가 짧아진 걸 보니 겨울이 깊어졌어요.",
-      "겨울이면 담요 속으로 파고들던 아이가 떠올라요.",
-      "오늘은 그 담요를 꺼내 두고 한 번 쓰다듬어 보았어요."
+      "이불 끝이 한쪽만 접힌 채로 남아 있어요.",
+      "자다가 발로 차고 나와 내 발등에 턱 얹던 아이.",
+      "그 자리가 그대로라 이불만은 못 펴요."
     ]
   },
   {
-    season: "any", weather: "rain", time: "any",
+    pattern: "afterimage", season: "any", weather: "any", time: "day",
     lines: [
-      "비 오는 소리가 창밖에서 들려서 괜히 멈춰 섰어요.",
-      "비 오는 날 산책을 싫어하던 아이가 생각났어요.",
-      "오늘은 우산을 챙겨 들었다가 다시 내려놓았어요."
+      "청소기만 켜면 화장실 코너부터 보게 돼요.",
+      "소리가 무서워 도망가던 아이 자리를 확인하느라요.",
+      "그래서 청소기 날을 두 달째 그대로 두었어요."
     ]
   },
   {
-    season: "any", weather: "cloudy", time: "day",
+    pattern: "afterimage", season: "any", weather: "any", time: "morning",
     lines: [
-      "하늘이 잔뜩 흐린 걸 보니 마음도 조금 가라앉아요.",
-      "흐린 날이면 소파에 붙어 있던 아이 털이 생각나요.",
-      "오늘은 그 털이 남은 담요를 한 번 털어 봤어요."
+      "아침 여섯 시 반 알람을 아직 꺼 두지 못했어요.",
+      "그 시간이면 이불 속으로 먼저 파고들던 아이의 발이 차가웠죠.",
+      "지금은 알람만 울리고 나는 혼자 일어나요."
     ]
   },
   {
-    season: "spring", weather: "clear", time: "day",
+    pattern: "afterimage", season: "any", weather: "any", time: "evening",
     lines: [
-      "따뜻한 바람이 불길래 잠깐 걸으려고 나왔어요.",
-      "봄 냄새가 나면 유독 같이 산책하던 길이 더 또렷해져요.",
-      "오늘은 그 길을 천천히 끝까지 걸어 봤어요."
+      "문을 닫고 나서도 '다녀왔어'가 한 번 더 튀어나와요.",
+      "인사가 두 번 나오는 버릇이 아직 안 고쳐졌어요.",
+      "대답해 주던 아이가 없는데도 말이 먼저 나와요."
     ]
   },
   {
-    season: "spring", weather: "rain", time: "any",
+    pattern: "afterimage", season: "any", weather: "any", time: "evening",
     lines: [
-      "봄비가 내려서 공기가 괜히 조금 더 촉촉해요.",
-      "비 오는 날이면 발바닥을 닦아 주던 생각이 나요.",
-      "오늘은 창가에 앉아 그 소리를 한참 듣다가 일어났어요."
+      "현관 신발장 위에 슬리퍼가 아직 한 짝 있어요.",
+      "한 짝은 베란다에, 한 짝은 현관에 있던 그대로예요.",
+      "아이가 물고 놀던 자리를 아직 못 치웠어요."
     ]
   },
   {
-    season: "summer", weather: "rain", time: "night",
+    pattern: "afterimage", season: "winter", weather: "any", time: "evening",
     lines: [
-      "장마철 습한 밤은 왜 이렇게 생각이 많은지 모르겠어요.",
-      "천둥이 칠 때면 이불 속으로 숨던 아이가 떠올라요.",
-      "오늘은 아이가 좋아하던 담요를 꺼내 두었어요."
+      "택배 벨이 울리면 아직도 현관 쪽으로 고개가 가요.",
+      "달려오던 발소리가 하나였는데 요즘은 들리지 않아요.",
+      "그 하나가 없는 집이 아직도 낯설어요."
+    ]
+  },
+
+  // ── 피식 웃는 구체 기억 / 사물 습관 (7개 · 주 1~2회) ────────────────────────
+  {
+    pattern: "funny", season: "any", weather: "any", time: "night",
+    lines: [
+      "이불 끝을 입에 물고 엉덩이를 들고 자던 아이.",
+      "그 자세가 뭐가 그리 편했는지 볼 때마다 웃었죠.",
+      "오늘도 그 엉뚱한 자리만 떠올리면 피식 웃어요."
     ]
   },
   {
-    season: "summer", weather: "clear", time: "evening",
+    pattern: "funny", season: "any", weather: "any", time: "any",
     lines: [
-      "저녁이 되었는데도 해가 남아 있어서 잠깐 헷갈렸어요.",
-      "해가 길수록 같이 산책하던 저녁이 더 생각나요.",
-      "오늘은 집에 가는 길을 평소보다 조금 천천히 걸었어요."
+      "간식 봉지 소리만 나도 귀를 쫑긋 세우던 아이.",
+      "설거지 소리와는 끝까지 구분하더라고요.",
+      "그 예민한 청력이 생각나면 지금도 웃어요."
     ]
   },
   {
-    season: "autumn", weather: "clear", time: "evening",
+    pattern: "funny", season: "winter", weather: "snow", time: "day",
     lines: [
-      "집에 가는 길에 찬 공기가 불어서 가을도 끝나가는구나 싶었어요.",
-      "낙엽 밟는 소리를 좋아하던 아이가 생각났어요.",
-      "오늘은 겉옷 주머니에 손을 넣은 채 그 길을 걸었어요."
+      "내 양말을 한 짝씩 물고 다니던 아이.",
+      "신발장 옆에서 혼자 잘근잘근 씹고 있었죠.",
+      "그 젖은 양말을 보면 지금도 웃음이 나요."
     ]
   },
   {
-    season: "any", weather: "snow", time: "any",
+    pattern: "funny", season: "summer", weather: "clear", time: "day",
     lines: [
-      "잘 자다 눈 소리에 눈을 떴어요.",
-      "눈 위에 찍히던 작은 발자국이 생각났어요.",
-      "오늘은 그 발자국을 떠올리며 창밖을 한참 봤어요."
+      "삑삑이 공을 물면 세상에서 제일 시끄러웠어요.",
+      "숨이 찰 때까지 혼자 파티를 열던 아이.",
+      "그 시끄러운 소리가 이제는 너무 그리워요."
     ]
   },
   {
-    season: "any", weather: "any", time: "night",
+    pattern: "funny", season: "any", weather: "any", time: "evening",
     lines: [
-      "자려고 불을 끄면 그제야 하루가 끝난 기분이 들어요.",
-      "그때가 제일 조용해서 그런지 아이 생각이 제일 많이 나요.",
-      "오늘도 잘 자라고 한 번 말해 보고 눈을 감아요."
+      "장난감을 몰래 침대 밑으로 밀어 넣던 아이.",
+      "꺼내 달라는 눈빛으로 한참을 앉아 있었죠.",
+      "그 뻔뻔한 눈빛이 생각나면 혼자 웃게 돼요."
     ]
   },
   {
-    season: "any", weather: "any", time: "night",
+    pattern: "funny", season: "summer", weather: "any", time: "day",
     lines: [
-      "잠자리에 누웠는데 현관 소리가 자꾸 떠올라요.",
-      "택배 소리만 나도 한 번씩 귀를 기울이게 돼요.",
-      "그게 이상한 게 아니라고, 오늘도 스스로에게 말해 봐요."
+      "목욕만 하면 거품 낀 채로 욕실 문을 박차고 나오던 아이.",
+      "발바닥 자국을 거실에 잔뜩 남기고 다녔죠.",
+      "그 소란스러운 목욕 시간이 문득 그리워요."
     ]
   },
   {
-    season: "any", weather: "any", time: "night",
+    pattern: "funny", season: "any", weather: "any", time: "any",
     lines: [
-      "밤 11시가 넘으면 괜히 예전 동영상을 다시 틀어 봐요.",
-      "소리 없는 화면인데도 꼬리 흔드는 게 다 보여요.",
-      "한참 보다가 끄고, 오늘은 이걸로 충분하다고 생각해요."
+      "사진을 찍으려고 하면 고개를 딴 데로 돌리던 아이.",
+      "겨우 찍은 사진도 반은 꼬리만 나왔죠.",
+      "그 사진들이 지금은 제일 소중한 보물이에요."
+    ]
+  },
+
+  // ── 미안함 → 아이 시선 관찰 (6개 · 주 1~2회) ────────────────────────────────
+  {
+    pattern: "guilt", season: "winter", weather: "clear", time: "night",
+    lines: [
+      "마지막에 병원 데려간 게 맞았을까, 오늘도 생각났어요.",
+      "그날 아이는 낯선 복도에서 내 손끝만 보고 있었어요.",
+      "그 결정이 아이에겐 어떤 밤이었을까 싶어요."
     ]
   },
   {
-    season: "any", weather: "any", time: "evening",
+    pattern: "guilt", season: "any", weather: "any", time: "night",
     lines: [
-      "현관문을 열고 들어오자마자 습관처럼 바닥을 봐요.",
-      "그 자리를 비워 둔 게 아닌데도 자꾸 비어 보여요.",
-      "오늘은 그 자리에 아이가 좋아하던 간식을 한 조각 놓아 두었어요."
+      "간식 하나 더 줄걸, 그 생각이 아직 남아 있어요.",
+      "그때 아이는 그 한 조각을 얼마나 기다렸을까요.",
+      "남은 간식 봉지를 아직 열지 못하고 있어요."
     ]
   },
   {
-    season: "any", weather: "any", time: "day",
+    pattern: "guilt", season: "any", weather: "any", time: "evening",
     lines: [
-      "점심시간에 아무 생각 없이 동물 영상을 보다가 멈췄어요.",
-      "비슷한 색깔의 아이를 보면 괜히 오래 보게 돼요.",
-      "오늘은 그 화면을 닫고 우리 아이 사진을 한 장 열어 봤어요."
+      "퇴근길에 더 안아 줄걸, 현관에서 신발 벗다 멈춰요.",
+      "그날 아이는 하루 종일 그 문 소리를 기다렸을 거예요.",
+      "가방도 무겁고 나도 지쳐서 그냥 들어갔어요."
     ]
   },
   {
-    season: "any", weather: "any", time: "night",
+    pattern: "guilt", season: "any", weather: "rain", time: "day",
     lines: [
-      "이름을 부르던 습관이 아직 남아 있어요.",
-      "혼잣말처럼 한 번 부르고 나면 괜히 웃음이 나요.",
-      "그 이름을 부르는 일은 앞으로도 그대로 두기로 했어요."
+      "비 오는 날 산책을 못 가 준 게 아직 걸려요.",
+      "그날 아이는 현관 쪽을 몇 번이나 보았을 거예요.",
+      "우산을 챙겨 들었다가 다시 내려놓은 저녁이었어요."
     ]
   },
   {
-    season: "any", weather: "cloudy", time: "any",
+    pattern: "guilt", season: "any", weather: "any", time: "night",
     lines: [
-      "아침에 눈을 뜨면 침대 옆을 한 번 내려다보게 돼요.",
-      "그 자리가 비어 있다는 게 아직도 낯설어요.",
-      "오늘은 그 옆자리에 손을 한 번 얹어 보고 일어났어요."
+      "마지막 밥그릇을 절반만 채워 준 게 생각나요.",
+      "그날 아이는 조금 더 먹고 싶었을 텐데요.",
+      "빈 밥그릇을 씻다가 손이 멈추곤 해요."
     ]
   },
   {
-    season: "any", weather: "any", time: "any",
+    pattern: "guilt", season: "any", weather: "any", time: "any",
     lines: [
-      "괜찮아졌냐는 말에 그냥 웃어 넘겼어요.",
-      "아이 생각이 덜 나는 날도 있고, 아닌 날도 있는 것 같아요.",
-      "오늘은 아닌 날 쪽이라 조금만 천천히 지내 보려고요."
+      "사진을 더 많이 찍어 둘걸 싶은 날이 있어요.",
+      "그날 아이는 그냥 손잡고 걷는 게 좋았는지 내 곁을 따라왔죠.",
+      "그 손의 온도만은 아직 그대로 기억나요."
+    ]
+  },
+
+  // ── 그날의 단서 (4개 · 주 1회) ──────────────────────────────────────────────
+  {
+    pattern: "clue", season: "any", weather: "any", time: "morning",
+    lines: [
+      "그날 아이가 밥을 평소보다 조금 남겼어요.",
+      "입맛이 없는 날인가 싶어 그냥 치워 두었죠.",
+      "그게 마지막 밥이 될 줄은 그때는 몰랐어요."
     ]
   },
   {
-    season: "any", weather: "any", time: "morning",
+    pattern: "clue", season: "any", weather: "any", time: "night",
     lines: [
-      "알람을 끄고 5분만 더 누워 있었어요.",
-      "그런 아침마다 발밑에 와서 재촉하던 아이가 떠올라요.",
-      "오늘은 그 덕분에 일찍 일어났다며 혼자 웃어 봤어요."
+      "전날 밤, 아이가 평소와 다르게 침대 옆에 바짝 붙어 잤어요.",
+      "잠이 안 오는 날인가 보다 하고 그냥 눕혀 두었죠.",
+      "그 밤이 마지막 밤이 될 줄은 몰랐어요."
     ]
   },
   {
-    season: "any", weather: "any", time: "any",
+    pattern: "clue", season: "any", weather: "any", time: "morning",
     lines: [
-      "산책길에서 마주친 강아지를 한참 바라봤어요.",
-      "예전에는 그냥 지나쳤을 아이인데 오늘은 괜히 반가웠어요.",
-      "인사하고 나니 마음이 조금 가벼워져서 그 길을 더 걸었어요."
+      "마지막 날 아침, 아이가 현관 쪽을 한참 바라봤어요.",
+      "산책 가고 싶은 날인가 싶었어요.",
+      "그게 마지막으로 문을 본 건 줄은 몰랐어요."
     ]
   },
   {
-    season: "any", weather: "any", time: "any",
+    pattern: "clue", season: "autumn", weather: "clear", time: "evening",
     lines: [
-      "처음 만난 날 사진을 다시 꺼내 봤어요.",
-      "그때는 이렇게 오래 함께할 줄도, 이렇게 그리울 줄도 몰랐어요.",
-      "그래도 그날 그 아이를 고른 건 잘한 일이었다고 생각해요."
+      "그날 가을 산책길에서 아이가 자꾸 내 뒤를 돌아봤어요.",
+      "집에 가기 싫은 날인가 보다 하고 웃어 넘겼죠.",
+      "그 길이 마지막 산책이 될 줄은 그때는 몰랐어요."
+    ]
+  },
+
+  // ── 답 없는 짧은 질문 (3개 · 주 1회 · 본문에 링크·홍보 없음) ─────────────────
+  {
+    pattern: "question", season: "any", weather: "any", time: "night",
+    lines: [
+      "산책줄은 아직 현관 고리에 걸려 있어요.",
+      "볼 때마다 정리해야 하나 싶다가도 손이 안 가요.",
+      "다들 산책줄은 언제쯤 정리하셨나요?"
     ]
   },
   {
-    season: "any", weather: "any", time: "any",
+    pattern: "question", season: "any", weather: "any", time: "day",
     lines: [
-      "기억이 조금씩 흐려지는 게 무서울 때가 있어요.",
-      "그래도 사진첩과 영상이 그 자리를 대신 지켜 주고 있어요.",
-      "오늘은 그중에 제일 좋아하는 사진 한 장을 골라 두었어요."
+      "밥그릇과 방석은 아직 치우지 못했어요.",
+      "그냥 두는 게 나은지, 치우는 게 나은지 모르겠어요.",
+      "다들 물그릇은 언제쯤 정리하셨나요?"
     ]
   },
   {
-    season: "any", weather: "any", time: "evening",
+    pattern: "question", season: "any", weather: "any", time: "night",
     lines: [
-      "현관문을 닫고 신발을 벗자마자 한숨이 먼저 나왔어요.",
-      "오늘은 유난히 아이가 보고 싶은 저녁이에요.",
-      "씻고 물 한 잔 마시고, 사진 한 장 보다가 일찍 눕기로 했어요."
+      "며칠째인지 세다가 그만두었어요.",
+      "아직도 현관 소리가 날 때마다 고개를 돌려요.",
+      "다들 현관을 보는 마음은 언제쯤 옅어지던가요?"
+    ]
+  },
+
+  // ── 이름 한 번 불러 주세요 (2개 · 주 1회 고정글 결 · 매일 쓰지 않음) ──────────
+  {
+    pattern: "name", season: "any", weather: "any", time: "night",
+    lines: [
+      "오늘은 아이 이름을 조용히 한 번 불러 주세요.",
+      "이름을 부르면 그 아이가 있던 자리가 다시 또렷해져요.",
+      "보고 싶은 이름 한 번, 댓글에 적어 두셔도 좋아요."
+    ]
+  },
+  {
+    pattern: "name", season: "any", weather: "any", time: "any",
+    lines: [
+      "우리 아이 이름, 오늘 하루에 몇 번이나 불러 보셨나요?",
+      "이름을 부를 때마다 그 집 안에 있던 시간이 떠올라요.",
+      "오늘은 그 이름 한 번, 천천히 불러 주세요."
     ]
   }
 ]);
@@ -528,11 +553,16 @@ function seedSetSpecificity(set, context) {
   return score;
 }
 
-// 계절·날씨·시간대에 맞는 세트 중 가장 구체적인 것들 안에서 날짜 순환으로 하루에 하나 고른다.
-// (같은 날 재실행이면 같은 문구, 연속된 날은 다른 세트)
+// 요일별 패턴(TOP 5 + 일요일 이름 부르기) 안에서 계절·날씨·시간대에 맞는 세트를 날짜 순환으로 고른다.
+// (같은 날 재실행이면 같은 문구, 연속된 날은 다른 패턴·다른 세트)
 export function pickSeedCopySet(postDate, context = null) {
-  const matches = SEED_COPY_SETS.filter((set) => seedSetMatches(set, context));
-  const pool = matches.length > 0 ? matches : SEED_COPY_SETS.slice();
+  const epochMs = Date.parse(`${postDate}T00:00:00Z`);
+  const dayNum = Number.isFinite(epochMs) ? Math.floor(epochMs / 86400000) : 0;
+  const weekday = Number.isFinite(epochMs) ? new Date(epochMs).getUTCDay() : 1;
+  const pattern = DEARPET_WEEKDAY_PATTERN[weekday] || "afterimage";
+  const patternSets = SEED_COPY_SETS.filter((set) => set.pattern === pattern);
+  const matches = patternSets.filter((set) => seedSetMatches(set, context));
+  const pool = matches.length > 0 ? matches : patternSets.length > 0 ? patternSets : SEED_COPY_SETS.slice();
   const ranked = pool
     .map((set) => ({ set, score: seedSetSpecificity(set, context) }))
     .sort((a, b) => b.score - a.score);
@@ -542,8 +572,6 @@ export function pickSeedCopySet(postDate, context = null) {
   if (top.length < 2) {
     top = ranked.filter((item) => item.score >= bestScore - 3).map((item) => item.set);
   }
-  const epochMs = Date.parse(`${postDate}T00:00:00Z`);
-  const dayNum = Number.isFinite(epochMs) ? Math.floor(epochMs / 86400000) : 0;
   const chosen = top[Math.abs(dayNum) % top.length];
   return chosen.lines.slice();
 }
@@ -582,6 +610,64 @@ function loadLogoDataUri() {
   return "";
 }
 
+// ---- 비주얼 프리셋: 증서 팔레트 3종 × 레이아웃 3종 ---------------------------------
+// 2026-12-28: 매일 같은 프레임 해시가 반복되지 않도록 9개 조합을 날짜 순환한다.
+// 연속된 날은 배경 톤과 레이아웃이 모두 달라진다.
+export const DEARPET_VISUAL_TONES = Object.freeze(["cream", "beige", "navy"]);
+export const DEARPET_VISUAL_LAYOUTS = Object.freeze(["centered", "diary", "clean"]);
+const DEARPET_TONE_PALETTES = Object.freeze({
+  cream: {
+    label: "크림 양피지",
+    bg: "#FBF7F0", bgTop: "#FFFDF8", bgBottom: "#EFE3D3",
+    glow: "rgba(255, 251, 243, 0.96)", glow2: "rgba(183, 154, 102, 0.18)",
+    ink: "#3A322A", muted: "#7A6C5C", gold: "#B79A66", goldRgb: "183, 154, 102",
+    accent: "#6e2c2e", cta: "#6e2c2e",
+    vignette: "rgba(58, 50, 42, 0.12)", textShadow: "0 1px 0 rgba(255, 255, 255, 0.6)",
+    markFilter: "none", grainOpacity: "0.04", grainBlend: "multiply", dotRing: "rgba(251, 247, 240, 0.95)"
+  },
+  beige: {
+    label: "소프트 베이지",
+    bg: "#e8e2d8", bgTop: "#ece6db", bgBottom: "#d8d0c1",
+    glow: "rgba(253, 249, 241, 0.92)", glow2: "rgba(176, 141, 87, 0.17)",
+    ink: "#2f2923", muted: "#6e6357", gold: "#b08d57", goldRgb: "176, 141, 87",
+    accent: "#6e2c2e", cta: "#6e2c2e",
+    vignette: "rgba(47, 41, 35, 0.14)", textShadow: "0 1px 0 rgba(255, 255, 255, 0.45)",
+    markFilter: "none", grainOpacity: "0.05", grainBlend: "multiply", dotRing: "rgba(232, 226, 216, 0.92)"
+  },
+  navy: {
+    label: "밤하늘 네이비",
+    bg: "#121926", bgTop: "#182236", bgBottom: "#0B111C",
+    glow: "rgba(201, 168, 106, 0.16)", glow2: "rgba(111, 92, 62, 0.24)",
+    ink: "#F4EEDF", muted: "#C3B9A3", gold: "#C9A86A", goldRgb: "201, 168, 106",
+    accent: "#C9A86A", cta: "#C9A86A",
+    vignette: "rgba(0, 0, 0, 0.42)", textShadow: "0 1px 0 rgba(0, 0, 0, 0.42)",
+    markFilter: "brightness(0) invert(1)", grainOpacity: "0.07", grainBlend: "screen", dotRing: "rgba(18, 25, 38, 0.95)"
+  }
+});
+// 3톤 × 3레이아웃 9조합을 모두 한 번씩 도는 순환(연속 조합은 톤·레이아웃이 둘 다 다름).
+const DEARPET_VISUAL_COMBO_CYCLE = Object.freeze([
+  [0, 0], [1, 1], [2, 2], [0, 1], [1, 2], [2, 0], [0, 2], [1, 0], [2, 1]
+]);
+export function selectFadeinVisual(postDate) {
+  const epochMs = Date.parse(`${postDate}T00:00:00Z`);
+  const dayNum = Number.isFinite(epochMs) ? Math.floor(epochMs / 86400000) : 0;
+  const cycleIndex = ((dayNum % DEARPET_VISUAL_COMBO_CYCLE.length) + DEARPET_VISUAL_COMBO_CYCLE.length) % DEARPET_VISUAL_COMBO_CYCLE.length;
+  const [toneIndex, layoutIndex] = DEARPET_VISUAL_COMBO_CYCLE[cycleIndex];
+  return {
+    tone: DEARPET_VISUAL_TONES[toneIndex],
+    layout: DEARPET_VISUAL_LAYOUTS[layoutIndex],
+    toneIndex,
+    layoutIndex,
+    cycleIndex
+  };
+}
+function resolveVisual(visual) {
+  const v = visual && typeof visual === "object" ? visual : {};
+  const tone = DEARPET_VISUAL_TONES.includes(v.tone) ? v.tone : "beige";
+  const layout = DEARPET_VISUAL_LAYOUTS.includes(v.layout) ? v.layout : "centered";
+  return { tone, layout, palette: DEARPET_TONE_PALETTES[tone] || DEARPET_TONE_PALETTES.beige };
+}
+
 // 카드 위쪽에 은은하게 놓는 머무는 편지 로고 마크(열린 아치 + 앉은 강아지 + 하트 + 편지 봉투)
 function buildLogoHtml() {
   const dataUri = loadLogoDataUri();
@@ -602,10 +688,44 @@ function buildBrandHtml() {
   ].join("\n  ");
 }
 
-// 머무는 편지 비주얼: 따뜻한 스튜디오 석고 베이지(#e8e2d8 / 카드 #f5f0e8)
-// + 에스프레소 브라운(#2f2923) + 앤틱 골드(#b08d57) / 버건디(#6e2c2e) 포인트.
-export function buildFadeinBgHtml() {
-  const c = DEARPET_BRAND.colors;
+// 머무는 편지 비주얼: 3배경 톤(크림 양피지·소프트 베이지·밤하늘 네이비) × 3레이아웃.
+function bgLayoutCss(layout, p) {
+  const gold = p.goldRgb;
+  if (layout === "diary") {
+    return `
+  .mark { left: 108px; top: 128px; width: 118px; transform: none; opacity: 0.9; }
+  .rule { left: 108px; top: 292px; width: 864px; margin-left: 0; background: linear-gradient(90deg, rgba(${gold}, 0.82), rgba(${gold}, 0)); }
+  .card-frame { display: none; }
+  .brand-rule { left: 122px; top: 1478px; width: 104px; margin-left: 0; background: linear-gradient(90deg, rgba(${gold}, 0.78), rgba(${gold}, 0)); }
+  .brand-dot { left: 108px; top: 1473px; width: 11px; height: 11px; margin-left: -5.5px; background: ${p.accent}; box-shadow: 0 0 0 3px ${p.dotRing}; }
+  .brand { left: 108px; right: auto; top: 1504px; text-align: left; color: ${p.ink}; }
+  .handle { left: 108px; right: auto; top: 1582px; text-align: left; color: ${p.muted}; }
+`;
+  }
+  if (layout === "clean") {
+    return `
+  .mark { left: 50%; top: 116px; width: 126px; transform: translateX(-50%); opacity: 0.88; }
+  .rule { left: 50%; top: 278px; width: 64px; margin-left: -32px; background: linear-gradient(90deg, rgba(${gold}, 0), rgba(${gold}, 0.9), rgba(${gold}, 0)); }
+  .card-frame { display: block; position: absolute; left: 72px; right: 72px; top: 82px; height: 1328px; border: 1px solid rgba(${gold}, 0.3); border-radius: 24px; pointer-events: none; }
+  .brand-rule { left: 50%; top: 1478px; width: 156px; margin-left: -78px; background: linear-gradient(90deg, rgba(${gold}, 0), rgba(${gold}, 0.75), rgba(${gold}, 0)); }
+  .brand-dot { left: 50%; top: 1473px; width: 11px; height: 11px; margin-left: -5.5px; background: ${p.accent}; box-shadow: 0 0 0 3px ${p.dotRing}; }
+  .brand { left: 0; right: 0; top: 1504px; text-align: center; color: ${p.ink}; }
+  .handle { left: 0; right: 0; top: 1582px; text-align: center; color: ${p.muted}; }
+`;
+  }
+  return `
+  .mark { left: 50%; top: 142px; width: 236px; transform: translateX(-50%); opacity: 0.9; }
+  .rule { left: 50%; top: 468px; width: 76px; margin-left: -38px; background: linear-gradient(90deg, rgba(${gold}, 0), rgba(${gold}, 0.9), rgba(${gold}, 0)); }
+  .card-frame { display: none; }
+  .brand-rule { left: 50%; top: 1478px; width: 156px; margin-left: -78px; background: linear-gradient(90deg, rgba(${gold}, 0), rgba(${gold}, 0.75), rgba(${gold}, 0)); }
+  .brand-dot { left: 50%; top: 1473px; width: 11px; height: 11px; margin-left: -5.5px; background: ${p.accent}; box-shadow: 0 0 0 3px ${p.dotRing}; }
+  .brand { left: 0; right: 0; top: 1504px; text-align: center; color: ${p.ink}; }
+  .handle { left: 0; right: 0; top: 1582px; text-align: center; color: ${p.muted}; }
+`;
+}
+
+export function buildFadeinBgHtml(visual = null) {
+  const { tone, layout, palette: p } = resolveVisual(visual);
   return `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -614,61 +734,52 @@ export function buildFadeinBgHtml() {
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: ${SLIDE_WIDTH}px; height: ${SLIDE_HEIGHT}px; overflow: hidden; }
-  body { position: relative; background: ${c.background}; -webkit-font-smoothing: antialiased; }
+  body { position: relative; background: ${p.bg}; -webkit-font-smoothing: antialiased; }
   .paper {
     position: absolute; inset: 0;
     background:
-      radial-gradient(ellipse 940px 780px at 50% 13%, rgba(253, 249, 241, 0.92) 0%, rgba(253, 249, 241, 0) 64%),
-      radial-gradient(ellipse 112% 58% at 50% 108%, rgba(176, 141, 87, 0.17) 0%, rgba(176, 141, 87, 0) 72%),
-      linear-gradient(180deg, #ece6db 0%, ${c.background} 42%, #e2dbce 74%, #d8d0c1 100%);
+      radial-gradient(ellipse 940px 780px at 50% 13%, ${p.glow} 0%, rgba(0, 0, 0, 0) 64%),
+      radial-gradient(ellipse 112% 58% at 50% 108%, ${p.glow2} 0%, rgba(0, 0, 0, 0) 72%),
+      linear-gradient(180deg, ${p.bgTop} 0%, ${p.bg} 42%, ${p.bgBottom} 74%, ${p.bgBottom} 100%);
   }
   .grain {
-    position: absolute; inset: 0; opacity: 0.05; mix-blend-mode: multiply;
+    position: absolute; inset: 0; opacity: ${p.grainOpacity}; mix-blend-mode: ${p.grainBlend};
     background-image: url("${PAPER_GRAIN_URI}"); background-size: 240px 240px;
   }
   .halo {
     position: absolute; left: 50%; top: 52px; width: 560px; height: 560px; margin-left: -280px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(255, 252, 246, 0.72) 0%, rgba(255, 252, 246, 0) 68%);
+    background: radial-gradient(circle, ${p.glow} 0%, rgba(0, 0, 0, 0) 68%);
   }
   .mark {
-    position: absolute; left: 50%; top: 142px; width: 236px; height: auto;
-    transform: translateX(-50%); opacity: 0.9;
+    position: absolute; height: auto; opacity: 0.9;
+    filter: ${p.markFilter};
   }
-  .rule {
-    position: absolute; left: 50%; top: 468px; width: 76px; height: 1.5px; margin-left: -38px;
-    background: linear-gradient(90deg, rgba(176, 141, 87, 0), rgba(176, 141, 87, 0.9), rgba(176, 141, 87, 0));
-  }
+  .rule { position: absolute; height: 1.5px; }
+  .card-frame { display: none; }
   .vignette {
     position: absolute; inset: 0; pointer-events: none;
-    background: radial-gradient(ellipse 122% 92% at 50% 44%, rgba(47, 41, 35, 0) 56%, rgba(47, 41, 35, 0.14) 100%);
+    background: radial-gradient(ellipse 122% 92% at 50% 44%, rgba(0, 0, 0, 0) 56%, ${p.vignette} 100%);
   }
-  .brand-rule {
-    position: absolute; left: 50%; top: 1478px; width: 156px; height: 1px; margin-left: -78px;
-    background: linear-gradient(90deg, rgba(176, 141, 87, 0), rgba(176, 141, 87, 0.75), rgba(176, 141, 87, 0));
-  }
-  .brand-dot {
-    position: absolute; left: 50%; top: 1473px; width: 11px; height: 11px; margin-left: -5.5px;
-    border-radius: 50%; background: ${c.burgundy};
-    box-shadow: 0 0 0 3px rgba(232, 226, 216, 0.92);
-  }
+  .brand-rule { position: absolute; height: 1px; }
+  .brand-dot { position: absolute; border-radius: 50%; }
   .brand {
-    position: absolute; left: 0; right: 0; top: 1504px; text-align: center;
+    position: absolute;
     font-family: ${SERIF_FONT_STACK};
     font-size: 42px; font-weight: 500; letter-spacing: 0.42em; text-indent: 0.42em;
-    color: rgba(47, 41, 35, 0.9);
   }
   .handle {
-    position: absolute; left: 0; right: 0; top: 1582px; text-align: center;
+    position: absolute;
     font-family: ${SANS_FONT_STACK};
     font-size: 22px; font-weight: 500; letter-spacing: 0.24em; text-indent: 0.24em;
-    color: rgba(110, 99, 87, 0.95);
   }
+${bgLayoutCss(layout, p)}
 </style>
 </head>
-<body>
+<body data-tone="${tone}" data-layout="${layout}">
   <div class="paper"></div>
   <div class="halo"></div>
+  <div class="card-frame"></div>
   ${buildLogoHtml()}
   <div class="rule"></div>
   <div class="grain"></div>
@@ -678,9 +789,32 @@ export function buildFadeinBgHtml() {
 </html>`;
 }
 
+function linesLayoutCss(layout, p) {
+  if (layout === "diary") {
+    return `
+  .stage { left: 108px; right: 108px; top: 350px; height: 890px; align-items: center; }
+  .lines { align-items: flex-start; text-align: left; gap: 40px; }
+  .line { text-align: left; text-wrap: pretty; }
+`;
+  }
+  if (layout === "clean") {
+    return `
+  .stage { left: 132px; right: 132px; top: 360px; height: 800px; align-items: center; }
+  .lines { align-items: center; text-align: center; gap: 38px; }
+  .line { text-align: center; text-wrap: balance; }
+`;
+  }
+  return `
+  .stage { left: 108px; right: 108px; top: 492px; height: 890px; align-items: center; }
+  .lines { align-items: center; text-align: center; gap: 44px; }
+  .line { text-align: center; text-wrap: balance; }
+`;
+}
+
 // 3줄이 모두 같은 레이아웃 위치를 차지하고, visibleIndex 줄만 보이게 한다.
 // (투명 PNG 3장을 같은 위치에 순서대로 페이드인 오버레이하기 위함)
-export function buildFadeinLinesHtml(lines, visibleIndex) {
+export function buildFadeinLinesHtml(lines, visibleIndex, visual = null) {
+  const { tone, layout, palette: p } = resolveVisual(visual);
   const normalized = [0, 1, 2].map((i) => normalizeFadeinLine(lines?.[i]) || "");
   const maxChars = Math.max(...normalized.map((line) => Array.from(line).length), 1);
   const fontSize = pickFadeinFontSize(maxChars);
@@ -701,26 +835,26 @@ export function buildFadeinLinesHtml(lines, visibleIndex) {
   html, body { width: ${SLIDE_WIDTH}px; height: ${SLIDE_HEIGHT}px; overflow: hidden; background: transparent; }
   body { position: relative; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
   .stage {
-    position: absolute; left: 108px; right: 108px; top: 492px; height: 890px;
-    display: flex; align-items: center; justify-content: center;
+    position: absolute;
+    display: flex; justify-content: center;
   }
-  .lines { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 44px; text-align: center; }
+  .lines { width: 100%; display: flex; flex-direction: column; }
   .line {
     width: 100%;
     font-family: ${SERIF_FONT_STACK};
     font-weight: 500;
     line-height: 1.56;
     letter-spacing: -0.012em;
-    color: ${DEARPET_BRAND.colors.espresso};
+    color: ${p.ink};
     word-break: keep-all;
     overflow-wrap: break-word;
-    text-wrap: balance;
-    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+    text-shadow: ${p.textShadow};
   }
   .line.hidden { visibility: hidden; }
+${linesLayoutCss(layout, p)}
 </style>
 </head>
-<body>
+<body data-tone="${tone}" data-layout="${layout}">
   <main class="stage">
     <div class="lines">
       ${linesHtml}
@@ -730,10 +864,30 @@ export function buildFadeinLinesHtml(lines, visibleIndex) {
 </html>`;
 }
 
+function ctaLayoutCss(layout, p) {
+  const gold = p.goldRgb;
+  if (layout === "diary") {
+    return `
+  .cta { left: 108px; right: 108px; top: 1240px; align-items: flex-start; text-align: left; }
+  .cta-rule { background: linear-gradient(90deg, rgba(${gold}, 0.9), rgba(${gold}, 0)); }
+`;
+  }
+  if (layout === "clean") {
+    return `
+  .cta { left: 160px; right: 160px; top: 1210px; align-items: center; text-align: center; }
+  .cta-rule { background: linear-gradient(90deg, rgba(${gold}, 0), rgba(${gold}, 0.9), rgba(${gold}, 0)); }
+`;
+  }
+  return `
+  .cta { left: 120px; right: 120px; top: 1228px; align-items: center; text-align: center; }
+  .cta-rule { background: linear-gradient(90deg, rgba(${gold}, 0), rgba(${gold}, 0.9), rgba(${gold}, 0)); }
+`;
+}
+
 // 9.5초~ 마지막 2초 동안 페이드인되는 CTA 줄 레이어(투명 PNG).
-// 3줄 스테이지(492~1382px) 아래, 브랜드 구분선(1478px) 위에 조용히 놓는다.
-export function buildFadeinCtaHtml(text = REELS_CTA_TEXT) {
-  const c = DEARPET_BRAND.colors;
+// 3줄 스테이지 아래, 브랜드 구분선(1478px) 위에 조용히 놓는다.
+export function buildFadeinCtaHtml(text = REELS_CTA_TEXT, visual = null) {
+  const { tone, layout, palette: p } = resolveVisual(visual);
   return `<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -744,28 +898,26 @@ export function buildFadeinCtaHtml(text = REELS_CTA_TEXT) {
   html, body { width: ${SLIDE_WIDTH}px; height: ${SLIDE_HEIGHT}px; overflow: hidden; background: transparent; }
   body { position: relative; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
   .cta {
-    position: absolute; left: 120px; right: 120px; top: 1228px;
-    display: flex; flex-direction: column; align-items: center; gap: 22px; text-align: center;
+    position: absolute;
+    display: flex; flex-direction: column; gap: 22px;
   }
-  .cta-rule {
-    width: 54px; height: 1.5px;
-    background: linear-gradient(90deg, rgba(176, 141, 87, 0), rgba(176, 141, 87, 0.9), rgba(176, 141, 87, 0));
-  }
+  .cta-rule { width: 54px; height: 1.5px; }
   .cta-text {
     font-family: ${SERIF_FONT_STACK};
     font-weight: 500;
     font-size: 33px;
     line-height: 1.62;
     letter-spacing: -0.008em;
-    color: ${c.burgundy};
+    color: ${p.cta};
     word-break: keep-all;
     overflow-wrap: break-word;
     text-wrap: balance;
-    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+    text-shadow: ${p.textShadow};
   }
+${ctaLayoutCss(layout, p)}
 </style>
 </head>
-<body>
+<body data-tone="${tone}" data-layout="${layout}">
   <section class="cta">
     <span class="cta-rule" aria-hidden="true"></span>
     <p class="cta-text">${escapeHtml(text)}</p>
@@ -828,26 +980,27 @@ export async function renderFadeinLayers(browser, lines, tempDir, postDate) {
     deviceScaleFactor: 1
   });
 
+  const visual = selectFadeinVisual(postDate);
   try {
-    await page.setContent(buildFadeinBgHtml(), { waitUntil: "load" });
+    await page.setContent(buildFadeinBgHtml(visual), { waitUntil: "load" });
     await waitForFontsReady(page);
     await page.screenshot({ path: bgPath, type: "png" });
 
     for (let i = 0; i < 3; i += 1) {
-      await page.setContent(buildFadeinLinesHtml(lines, i), { waitUntil: "load" });
+      await page.setContent(buildFadeinLinesHtml(lines, i, visual), { waitUntil: "load" });
       await waitForFontsReady(page);
       await fitFadeinLines(page);
       await page.screenshot({ path: linePaths[i], type: "png", omitBackground: true });
     }
 
-    await page.setContent(buildFadeinCtaHtml(), { waitUntil: "load" });
+    await page.setContent(buildFadeinCtaHtml(REELS_CTA_TEXT, visual), { waitUntil: "load" });
     await waitForFontsReady(page);
     await page.screenshot({ path: ctaPath, type: "png", omitBackground: true });
   } finally {
     await page.close();
   }
 
-  return { bgPath, linePaths, ctaPath };
+  return { bgPath, linePaths, ctaPath, visual };
 }
 
 // ffmpeg filter_complex 문자열(순수 함수 — 테스트에서 첫 프레임·페이드·줌 규칙을 검증한다).
@@ -857,7 +1010,7 @@ export function buildReelsFilterComplex(t = REELS_FADEIN_TIMING, fps = 30) {
   const riseExpr = (start, duration, px) => `${px}*max(0,min(1,1-(t-${start})/${duration}))`;
 
   return [
-    // 배경: 0.0초부터 석고 베이지 그대로(페이드인 없음) + 12초 동안 1.00 → 1.04 아주 느린 줌
+    // 배경: 0.0초부터 선택된 톤 그대로(페이드인 없음) + 12초 동안 1.00 → 1.04 아주 느린 줌
     `[0:v]scale=1080:1920:flags=lanczos,zoompan=z='min(${t.bgZoomStart}+${zoomStep.toFixed(6)}*on,${t.bgZoomEnd})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=${fps},setsar=1,format=yuv420p[bg]`,
     // 1줄째는 0.0초 첫 프레임부터 opacity 1(썸네일 까만 화면 방지) — 페이드 없음
     "[1:v]format=rgba[l1]",

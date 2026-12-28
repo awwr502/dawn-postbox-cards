@@ -22,8 +22,8 @@ function check(name, cond, detail = "") {
 }
 
 const BRAND_HASHTAGS = ["#머무는편지", "#먼저떠나간아이", "#펫로스위로", "#반려견추모", "#반려묘추모"];
-const BANNED = /타로|운세|사주|궁합|연애|직장|출근|퇴근|하늘나라|무지개\s*다리|지켜보고\s*있|새벽우체통|dawn_postbox/i;
-const PET_CUE = /(아이|반려|강아지|고양이|산책|현관|밥그릇|물그릇|목줄|발바닥|발자국|꼬리|털|사진첩|동영상|간식|장난감|담요|침대\s*옆|소파|쓰다듬|안아|그리움|그리워|보고\s*싶|빈\s*자리|떠나보|이름|집사|보호자)/;
+const BANNED = /타로|운세|사주|궁합|연애|직장|출근|야근|하늘나라|무지개|별(?:이|을|빛|처럼)|밤하늘|달빛|은하수|지켜보고\s*있|새벽우체통|dawn_postbox|괜찮아요|괜찮아질\s*거예요|잘\s*하셨어요|다\s*이해해요|시간이\s*해결해\s*줄|자책하지\s*마세요|힘내세요/i;
+const PET_CUE = /(아이|반려|강아지|고양이|산책|산책줄|현관|밥그릇|물그릇|목줄|발바닥|발자국|꼬리|털|사진첩|동영상|사진|간식|장난감|담요|이불|침대\s*옆|소파|방석|슬리퍼|양말|삑삑이|청소기|택배|우산|알람|신발장|문고리|쓰다듬|안아|그리움|그리워|보고\s*싶|빈\s*자리|떠나보|이름|집사|보호자|발소리|반겨|재촉)/;
 
 // ============================================================================
 // A. 카드 렌더 스크립트 — 브랜드 상수
@@ -47,7 +47,7 @@ check("B2. 모든 세트 정확히 3줄", render.SEED_COPY_SETS.every((s) => Arr
 check("B3. 모든 줄 40자 이하", render.SEED_COPY_SETS.every((s) => s.lines.every((l) => Array.from(l).length <= 40)));
 check("B4. 모든 세트가 반려동물 전용 필터 통과", render.SEED_COPY_SETS.every((s) => s.lines.every((l) => render.isPetLossCopySafe(l))));
 check("B5. 모든 세트에 반려동물 단서 존재", render.SEED_COPY_SETS.every((s) => render.PET_LOSS_THEME_PATTERN.test(s.lines.join(" "))));
-check("B6. 옛 일반 위로 문구 없음(버스 창밖·퇴근길·카톡·회의 등)", !render.SEED_COPY_SETS.some((s) => /버스 창밖|퇴근|카톡|회의|알람을 끄고 5분만 더 하고|불을 다 끄고 나면 그제야/.test(s.lines.join(" "))));
+check("B6. 옛 일반 위로 문구 없음(버스 창밖·카톡·회의 등)", !render.SEED_COPY_SETS.some((s) => /버스 창밖|카톡|회의|알람을 끄고 5분만 더 하고|불을 다 끄고 나면 그제야/.test(s.lines.join(" "))));
 check("B7. 타로·연애·직장·초자연·옛 브랜드 금지어 0건", !render.SEED_COPY_SETS.some((s) => BANNED.test(s.lines.join(" "))));
 check("B8. 소재 태그: 계절·날씨·시간대 분산", new Set(render.SEED_COPY_SETS.map((s) => s.season)).size >= 4 && new Set(render.SEED_COPY_SETS.map((s) => s.weather)).size >= 4 && new Set(render.SEED_COPY_SETS.map((s) => s.time)).size >= 4);
 check("B9. pickSeedCopySet: 같은 날 같은 세트 · 다음 날 다른 세트", (() => {
@@ -71,6 +71,25 @@ check("B11. pickSeedCopySet: 30일 모두 반려동물 세트(누락 0)", (() =>
   }
   return true;
 })());
+const patternCounts = render.SEED_COPY_SETS.reduce((acc, s) => { acc[s.pattern] = (acc[s.pattern] || 0) + 1; return acc; }, {});
+check("B12. TOP 5 + 이름 패턴 6종 · 시드 30개(잔상 8·피식 7·미안 6·단서 4·질문 3·이름 2)", render.SEED_COPY_SETS.length === 30 && JSON.stringify(patternCounts) === JSON.stringify({ afterimage: 8, funny: 7, guilt: 6, clue: 4, question: 3, name: 2 }), JSON.stringify(patternCounts));
+check("B13. 요일 순환 = 월·목 잔상 · 화 피식 · 수 미안 · 금 단서 · 토 질문 · 일 이름", JSON.stringify([...render.DEARPET_WEEKDAY_PATTERN]) === JSON.stringify(["name", "afterimage", "funny", "guilt", "afterimage", "clue", "question"]) && render.SEED_COPY_SETS.every((s) => Object.prototype.hasOwnProperty.call(render.DEARPET_PATTERN_LABELS, s.pattern)));
+check("B14. 2주 순환 빈도: 잔상 4 · 피식 2 · 미안 2 · 단서 2 · 질문 2 · 이름 2 (이름은 연속일 0)", (() => {
+  const byLineSet = new Map(render.SEED_COPY_SETS.map((s) => [s.lines.join("|"), s.pattern]));
+  const ctx = { season: "winter", timeOfDay: "night", weatherCategory: "clear" };
+  const got = { afterimage: 0, funny: 0, guilt: 0, clue: 0, question: 0, name: 0 };
+  let prev = null;
+  for (let i = 0; i < 14; i += 1) {
+    const d = new Date(Date.UTC(2026, 11, 28 + i)).toISOString().slice(0, 10);
+    const pat = byLineSet.get(render.pickSeedCopySet(d, ctx).join("|"));
+    if (!pat) return false;
+    got[pat] += 1;
+    if (pat === "name" && prev === "name") return false;
+    prev = pat;
+  }
+  return JSON.stringify(got) === JSON.stringify({ afterimage: 4, funny: 2, guilt: 2, clue: 2, question: 2, name: 2 });
+})());
+check("B15. 모든 세트에 구체 생활 명사 존재", render.SEED_COPY_SETS.every((s) => /밥그릇|물그릇|우산|이불|청소기|알람|현관|슬리퍼|택배|양말|삑삑이|간식|사진|손끝|손|문|산책줄|산책길|방석|침대|밥|이름/.test(s.lines.join(" "))));
 
 // ============================================================================
 // C. 반려동물 전용 필터 — AI 3줄 필터
@@ -87,6 +106,9 @@ check("C3. 타로·연애·직장 문구 거절", render.filterPetFadeinLines(["
 check("C4. 초자연적 단정 거절(하늘나라·무지개다리·지켜보고 있)", render.filterPetFadeinLines(["하늘나라에서 아이가 편지를 보냈어요.", "보고 싶다는 말이 들려요.", "울지 말라고 하네요."]) === null && render.filterPetFadeinLines(["무지개다리를 건넌 우리 아이.", "별이 되어 지켜보고 있어요.", "오늘도 나를 보고 있대요."]) === null);
 check("C5. 3줄 아니거나 40자 초과면 거절", render.filterPetFadeinLines(PET_LINES.slice(0, 2)) === null && render.filterPetFadeinLines([PET_LINES[0], PET_LINES[1], "아이 이야기".repeat(12)]) === null);
 check("C6. 옛 브랜드 표기 3줄 거절", render.filterPetFadeinLines(["새벽우체통에서 편지가 왔어요.", "아이 생각이 나요.", "오늘은 조용히 있어요."]) === null);
+check("C7. 추상 밤하늘·별·달빛·은하수·무지개 3줄 거절", ["별이 유난히 맑게 보이는 밤이에요.", "밤하늘에 달빛이 흐르고 있어요.", "은하수 너머로 무지개가 보여요."].every((l) => !render.isPetLossCopySafe(l)) && render.filterPetFadeinLines(["별이 유난히 맑게 보이는 밤이에요.", "창가 자리에 앉아 있던 아이가 생각나요.", "오늘은 그 자리에 앉아 밖을 봤어요."]) === null);
+check("C8. 뻔한 위로 상투구 3줄 거절('괜찮아요' 등)", ["괜찮아요", "잘 하셨어요", "다 이해해요", "시간이 해결해 줄 거예요", "자책하지 마세요"].every((c) => !render.isPetLossCopySafe(`아이 생각이 나면 ${c}`)));
+check("C9. 구체 장면 3줄 통과(우산 꽂이)", JSON.stringify(render.filterPetFadeinLines(["우산 꽂이에 아이의 작은 우산이 아직 꽂혀 있어요.", "비 오는 날만 되면 그 우산을 안 보이게 밀어 둬요.", "다음 날 아침이면 또 제자리에 돌려 놓는 나예요."])) !== "null");
 
 // ============================================================================
 // D. resolveFadeinLines — 초안 있으면 반려동물 필터 후 사용, 아니면 시드
@@ -101,6 +123,10 @@ const rOldAi = render.resolveFadeinLines({ instagram: { lines: ["버스 창밖�
 check("D3. 옛 일반 AI 3줄(옛 워커 초안) → 시드로 폴백", rOldAi.source === "seed_pool" && rOldAi.lines.every((l) => render.isPetLossCopySafe(l)));
 const rTooLong = render.resolveFadeinLines({ instagram: { lines: [PET_LINES[0], PET_LINES[1], "가".repeat(41)] } }, "2026-12-27", ctx);
 check("D4. 40자 초과 AI 3줄 → 시드로 폴백", rTooLong.source === "seed_pool");
+const rCelestial = render.resolveFadeinLines({ instagram: { lines: ["별이 유난히 맑게 보이는 밤이에요.", "밤하늘에 달빛이 흐르고 있어요.", "창가에 앉아 있던 아이가 생각나요."] } }, "2026-12-27", ctx);
+check("D5. 추상 밤하늘 AI 3줄 → 시드로 폴백", rCelestial.source === "seed_pool");
+const rCliché = render.resolveFadeinLines({ instagram: { lines: ["현관문을 열면 아직도 발밑을 살펴요.", "아이 생각이 나도 괜찮아요.", "잘 하셨어요, 이제 놓아 주세요."] } }, "2026-12-27", ctx);
+check("D6. 뻔한 위로 상투구 AI 3줄 → 시드로 폴백", rCliché.source === "seed_pool");
 
 // ============================================================================
 // E. 비주얼 템플릿 — 따뜻한 석고 베이지 + 에스프레소 + 로고 마크
@@ -121,6 +147,50 @@ check("E9. 3줄 HTML: 옛 흰색 텍스트(#f6f1e6) 제거", !lineHtml.includes(
 check("E10. visibleIndex=0 → 1줄만 보이고 2·3줄 hidden", (lineHtml.match(/class="line"/g) || []).length === 1 && (lineHtml.match(/class="line hidden"/g) || []).length === 2);
 const lineHtml2 = render.buildFadeinLinesHtml(PET_LINES, 1);
 check("E11. visibleIndex=1 → 2줄만 보임", (lineHtml2.match(/class="line"/g) || []).length === 1 && new RegExp(`<p class="line" style="font-size: \\d+px;">${PET_LINES[1]}</p>`).test(lineHtml2), lineHtml2.slice(lineHtml2.indexOf("<div class=\"lines\">")));
+
+const TONES = render.DEARPET_VISUAL_TONES;
+const LAYOUTS = render.DEARPET_VISUAL_LAYOUTS;
+check("E12. 비주얼 프리셋: 톤 3종(크림·베이지·네이비) × 레이아웃 3종(센터·다이어리·클린)", JSON.stringify([...TONES]) === JSON.stringify(["cream", "beige", "navy"]) && JSON.stringify([...LAYOUTS]) === JSON.stringify(["centered", "diary", "clean"]));
+check("E13. 9일 조합 순환: 모든 조합 1회씩 · 연속일은 톤과 레이아웃이 둘 다 다름", (() => {
+  const seen = new Set();
+  let prev = null;
+  for (let i = 0; i < 9; i += 1) {
+    const d = new Date(Date.UTC(2026, 11, 28 + i)).toISOString().slice(0, 10);
+    const v = render.selectFadeinVisual(d);
+    if (!TONES.includes(v.tone) || !LAYOUTS.includes(v.layout)) return false;
+    if (prev && (prev.tone === v.tone || prev.layout === v.layout)) return false;
+    const key = `${v.tone}|${v.layout}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    prev = v;
+  }
+  return seen.size === 9;
+})());
+const creamBg = render.buildFadeinBgHtml({ tone: "cream", layout: "centered" });
+const navyBg = render.buildFadeinBgHtml({ tone: "navy", layout: "centered" });
+check("E14. 배경 톤 3종: 크림 #FBF7F0 · 소프트 베이지 #e8e2d8 · 밤하늘 네이비 #121926", creamBg.includes("#FBF7F0") && creamBg.includes('data-tone="cream"') && render.buildFadeinBgHtml({ tone: "beige", layout: "centered" }).includes("#e8e2d8") && navyBg.includes("#121926") && navyBg.includes('data-tone="navy"'));
+check("E15. 네이비 톤 고대비: 아이보리 텍스트 #F4EEDF · 로고 라이트 반전 · 금색 포인트 #C9A86A", navyBg.includes("#F4EEDF") && navyBg.includes("filter: brightness(0) invert(1)") && navyBg.includes("#C9A86A") && navyBg.includes(">머무는 편지<") && navyBg.includes("@dearpet.letter"));
+const diaryBg = render.buildFadeinBgHtml({ tone: "beige", layout: "diary" });
+const diaryLines = render.buildFadeinLinesHtml(PET_LINES, 0, { tone: "beige", layout: "diary" });
+check("E16. 다이어리 레이아웃: 좌측 정렬 · 상단 구분선 · 로고 좌상단", diaryBg.includes('data-layout="diary"') && diaryBg.includes(".mark { left: 108px; top: 128px; width: 118px") && diaryBg.includes(".rule { left: 108px; top: 292px") && diaryBg.includes("text-align: left") && diaryLines.includes("text-align: left") && diaryLines.includes("align-items: flex-start"));
+const cleanBg = render.buildFadeinBgHtml({ tone: "cream", layout: "clean" });
+const cleanLines = render.buildFadeinLinesHtml(PET_LINES, 0, { tone: "cream", layout: "clean" });
+const cleanCta = render.buildFadeinCtaHtml(render.REELS_CTA_TEXT, { tone: "cream", layout: "clean" });
+check("E17. 클린 레이아웃: 작은 상단 로고 + 카드 프레임 + 하단 정리", cleanBg.includes('data-layout="clean"') && cleanBg.includes(".mark { left: 50%; top: 116px; width: 126px") && cleanBg.includes(".card-frame { display: block") && cleanLines.includes("top: 360px") && cleanCta.includes('data-layout="clean"'));
+check("E18. 9조합 모두 로고·워드마크·핸들 유지 + 연속일 배경/3줄 HTML 서로 다름", (() => {
+  let prevBg = ""; let prevLine = "";
+  for (let i = 0; i < 9; i += 1) {
+    const v = { tone: TONES[i % 3], layout: LAYOUTS[Math.floor(i / 3)] };
+    const bg = render.buildFadeinBgHtml(v);
+    const ln = render.buildFadeinLinesHtml(PET_LINES, 0, v);
+    if (!bg.includes('class="mark"') || !bg.includes(">머무는 편지<") || !bg.includes("@dearpet.letter")) return false;
+    if (i > 0 && (bg === prevBg || ln === prevLine)) return false;
+    prevBg = bg; prevLine = ln;
+  }
+  return true;
+})());
+const navyCta = render.buildFadeinCtaHtml(render.REELS_CTA_TEXT, { tone: "navy", layout: "centered" });
+check("E19. CTA 색 대비: 밤하늘 네이비는 골드 #C9A86A · 밝은 톤은 버건디 #6e2c2e", navyCta.includes("#C9A86A") && navyCta.includes("201, 168, 106") && render.buildFadeinCtaHtml(render.REELS_CTA_TEXT, { tone: "beige", layout: "centered" }).includes("#6e2c2e"));
 
 // ============================================================================
 // F. 페이드인 타이밍 · 모션 · 첫 프레임 규칙 · 해상도
@@ -152,7 +222,7 @@ check("G3. 쇼츠 링크 = /pet?utm_source=youtube", yt.DEARPET_SITE_URL === "ht
 
 const metaNull = yt.buildVideoMetadata(null, "public");
 check("G4. 초안 없음 → 기본 머무는 편지 제목 (#Shorts)", /#Shorts$/.test(metaNull.snippet.title) && metaNull.snippet.title.length <= 100 && metaNull.snippet.title.includes("먼저 떠나간 아이"), metaNull.snippet.title);
-check("G5. 초안 없음 설명: 기본 캡션 + 해시태그 5종 + 머무는 편지 푸터 + 추적 링크", metaNull.snippet.description.includes("산책 가던 시간만 되면") && metaNull.snippet.description.includes(BRAND_HASHTAGS.join(" ")) && metaNull.snippet.description.includes("머무는 편지 (@dearpet.letter)") && metaNull.snippet.description.includes("https://pet.bericworks.com?utm_source=youtube"));
+check("G5. 초안 없음 설명: 기본 캡션(간식 장면) + 해시태그 5종 + 머무는 편지 푸터 + 추적 링크", metaNull.snippet.description.includes("간식 하나 더 줄걸") && metaNull.snippet.description.includes(BRAND_HASHTAGS.join(" ")) && metaNull.snippet.description.includes("머무는 편지 (@dearpet.letter)") && metaNull.snippet.description.includes("https://pet.bericworks.com?utm_source=youtube"));
 check("G6. 쇼츠 설명·태그에 옛 새벽우체통/타로 없음", !/새벽우체통|새벽감성|마음타로|위로 편지 \+ 마음 타로|새벽우체통 ·/.test(metaNull.snippet.description + " " + metaNull.snippet.tags.join(" ")) && !metaNull.snippet.tags.some((t) => /새벽|타로/.test(t)));
 check("G7. 쇼츠 태그: 머무는편지·반려견추모·반려묘추모 포함 + Shorts", ["Shorts", "머무는편지", "반려견추모", "반려묘추모"].every((t) => metaNull.snippet.tags.includes(t)), JSON.stringify(metaNull.snippet.tags));
 check("G8. 설명 길이 5000자 이하", Array.from(metaNull.snippet.description).length <= 5000);
@@ -176,6 +246,7 @@ check("G15. 쇼츠 기본 문구 자체도 반려동물 전용·금지어 없음
 const petDesc = metaPet.snippet.description;
 check("G16. 쇼츠 캡션 끝에 댓글·저장 유도 CTA 한 줄 포함(중복 없음)", petDesc.includes(yt.ENGAGEMENT_CTA) && petDesc.split(yt.ENGAGEMENT_CTA).length === 2 && metaNull.snippet.description.includes(yt.ENGAGEMENT_CTA) && yt.appendEngagementCta(petIg.caption) === `${petIg.caption}\n${yt.ENGAGEMENT_CTA}` && yt.appendEngagementCta(`x\n${yt.ENGAGEMENT_CTA}`) === `x\n${yt.ENGAGEMENT_CTA}`);
 check("G17. 캡션 CTA 문구: 댓글·저장 신호 포함 · 금지어 없음 · 반려동물 전용", /댓글/.test(yt.ENGAGEMENT_CTA) && /저장/.test(yt.ENGAGEMENT_CTA) && !BANNED.test(yt.ENGAGEMENT_CTA) && PET_CUE.test(yt.ENGAGEMENT_CTA));
+check("G18. 쇼츠 필터: 별·밤하늘·무지개 · 괜찮아요 상투구 거절", ["별이 유난히 맑게 보이는 밤이에요", "밤하늘을 봐요", "달빛이 예뻐요", "은하수 아래 아이", "무지개다리", "아이 생각이 나도 괜찮아요", "잘 하셨어요"].every((t) => !yt.isPetLossCopySafe(t)));
 
 console.log(`\n===== RESULT: ${pass} PASS / ${fail} FAIL =====`);
 if (fail > 0) {
