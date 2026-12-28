@@ -1003,15 +1003,25 @@ export async function renderFadeinLayers(browser, lines, tempDir, postDate) {
   return { bgPath, linePaths, ctaPath, visual };
 }
 
+// 배경 줌(zoompan) 슈퍼샘플링 배율.
+// ffmpeg zoompan 은 크롭 크기(w=in_w/zoom 정수 절삭)와 크롭 좌표(x/y 정수 절삭)를 입력 픽셀 단위로 반올림한다.
+// 1080×1920 입력이면 1.00→1.04 초느린 줌에서도 몇 프레임마다 크롭이 1px씩 계단처럼 튀어 화면이 '부르르' 떨린다.
+// 4배(4320×7680)로 슈퍼샘플링한 뒤 zoompan → lanczos 다운스케일하면 계단이 1/4px(0.25px)로 줄어 육안상 매끄럽다.
+export const REELS_BG_SUPERSAMPLE = 4;
+
 // ffmpeg filter_complex 문자열(순수 함수 — 테스트에서 첫 프레임·페이드·줌 규칙을 검증한다).
 // 입력 순서: 0 배경 PNG · 1 1줄 PNG · 2 2줄 PNG · 3 3줄 PNG · 4 CTA PNG · 5 오디오 MP3
 export function buildReelsFilterComplex(t = REELS_FADEIN_TIMING, fps = 30) {
   const zoomStep = (t.bgZoomEnd - t.bgZoomStart) / (t.totalDuration * fps);
   const riseExpr = (start, duration, px) => `${px}*max(0,min(1,1-(t-${start})/${duration}))`;
+  const bgFrames = Math.round(t.totalDuration * fps);
+  const bgW = SLIDE_WIDTH * REELS_BG_SUPERSAMPLE;
+  const bgH = SLIDE_HEIGHT * REELS_BG_SUPERSAMPLE;
 
   return [
     // 배경: 0.0초부터 선택된 톤 그대로(페이드인 없음) + 12초 동안 1.00 → 1.04 아주 느린 줌
-    `[0:v]scale=1080:1920:flags=lanczos,zoompan=z='min(${t.bgZoomStart}+${zoomStep.toFixed(6)}*on,${t.bgZoomEnd})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=${fps},setsar=1,format=yuv420p[bg]`,
+    // 슈퍼샘플링: 배경 PNG는 첫 프레임 1회만 4배로 확대(trim)하고, zoompan d=전체 프레임 수로 4배 해상도에서 줌한 뒤 1080×1920으로 되돌린다.
+    `[0:v]trim=end_frame=1,scale=${bgW}:${bgH}:flags=lanczos,zoompan=z='min(${t.bgZoomStart}+${zoomStep.toFixed(6)}*on,${t.bgZoomEnd})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${bgFrames}:s=${bgW}x${bgH}:fps=${fps},scale=${SLIDE_WIDTH}:${SLIDE_HEIGHT}:flags=lanczos,setsar=1,format=yuv420p[bg]`,
     // 1줄째는 0.0초 첫 프레임부터 opacity 1(썸네일 까만 화면 방지) — 페이드 없음
     "[1:v]format=rgba[l1]",
     `[2:v]format=rgba,fade=t=in:st=${t.line2FadeStart}:d=${t.lineFadeDuration}:alpha=1[l2]`,

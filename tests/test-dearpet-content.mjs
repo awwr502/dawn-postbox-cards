@@ -209,7 +209,9 @@ const ctaHtml = render.buildFadeinCtaHtml();
 check("F7. CTA 레이어: 문구·투명 배경·버건디·골드 선", ctaHtml.includes(render.REELS_CTA_TEXT) && ctaHtml.includes("background: transparent") && ctaHtml.includes("#6e2c2e") && ctaHtml.includes("176, 141, 87"));
 check("F8. CTA 문구: 반려동물 전용 안전·금지어 없음·40자 이하", render.isPetLossCopySafe(render.REELS_CTA_TEXT) && PET_CUE.test(render.REELS_CTA_TEXT) && Array.from(render.REELS_CTA_TEXT).length <= 40 && !BANNED.test(render.REELS_CTA_TEXT), render.REELS_CTA_TEXT);
 const ffargs = render.buildReelsFfmpegArgs({ bgPngPath: "bg.png", linePngPaths: ["l1.png", "l2.png", "l3.png"], ctaPngPath: "cta.png", mp3Path: "a.mp3", mp4Path: "out.mp4" });
-check("F9. ffmpeg 입력: CTA PNG 포함 · H.264 yuv420p 30fps faststart · 오디오 [5:a]", ffargs.some((a, i) => a === "-i" && ffargs[i + 1] === "cta.png") && ffargs.includes("libx264") && ffargs.includes("yuv420p") && ffargs.includes("+faststart") && ffargs.includes("30") && filter.includes("[5:a]") && filter.includes("s=1080x1920:fps=30"));
+check("F9. ffmpeg 입력: CTA PNG 포함 · H.264 yuv420p 30fps faststart · 오디오 [5:a]", ffargs.some((a, i) => a === "-i" && ffargs[i + 1] === "cta.png") && ffargs.includes("libx264") && ffargs.includes("yuv420p") && ffargs.includes("+faststart") && ffargs.includes("30") && filter.includes("[5:a]") && filter.includes("s=4320x7680:fps=30") && filter.includes("scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p[bg]"));
+const bgChain = filter.split(";")[0];
+check("F10. 배경 4배 슈퍼샘플링: PNG 1회 확대 → 4320×7680 zoompan → 1080×1920 lanczos 다운스케일(zoompan 정수 크롭 1px 떨림 제거)", render.REELS_BG_SUPERSAMPLE === 4 && bgChain === `[0:v]trim=end_frame=1,scale=4320:7680:flags=lanczos,zoompan=z='min(1+0.000111*on,1.04)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=360:s=4320x7680:fps=30,scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p[bg]`, bgChain);
 
 // ============================================================================
 // G. 유튜브 쇼츠 스크립트
