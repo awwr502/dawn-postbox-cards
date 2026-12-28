@@ -114,6 +114,40 @@ export function addYoutubeUploadedDate(state, postDate) {
   if (isIsoKstDate(date) && !dates.includes(date)) dates.push(date);
   return { ...state, uploaded_dates: Array.from(new Set(dates)).sort() };
 }
+export function shouldSkipYoutubeUpload(state, postDate, remoteUploaded = false) {
+  return isYoutubeUploadedDate(state, postDate) || remoteUploaded === true;
+}
+
+async function fetchYoutubeUploadedStatus(workerUrl, adminSecret, postDate) {
+  if (!workerUrl || !adminSecret || !isIsoKstDate(postDate)) return null;
+  try {
+    const resp = await fetch(`${workerUrl}/admin/youtube-uploaded?date=${encodeURIComponent(postDate)}`, {
+      headers: { Authorization: `Bearer ${adminSecret}` }
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) return null;
+    return { uploaded: data.uploaded === true, uploaded_at: data.uploaded_at || null };
+  } catch (error) {
+    log(`YouTube 업로드 기록 조회 실패(로컬 기록으로 계속): ${error.message}`);
+    return null;
+  }
+}
+
+async function markYoutubeUploadedInWorker(workerUrl, adminSecret, postDate) {
+  if (!workerUrl || !adminSecret || !isIsoKstDate(postDate)) return false;
+  try {
+    const resp = await fetch(`${workerUrl}/admin/youtube-uploaded`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminSecret}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ date: postDate })
+    });
+    const data = await resp.json().catch(() => ({}));
+    return resp.ok && data.ok === true;
+  } catch (error) {
+    log(`YouTube 업로드 날짜 기록 실패: ${error.message}`);
+    return false;
+  }
+}
 const YOUTUBE_TAGS = ["Shorts", "머무는편지", "먼저떠나간아이", "펫로스", "펫로스위로", "반려견추모", "반려묘추모", "반려동물추모"];
 const DESCRIPTION_FOOTER = [
   "🐾 먼저 떠나간 아이에게, 다 못 전한 말이 있다면",
@@ -322,9 +356,16 @@ async function main() {
   }
 
   const postDate = String(process.env.POST_DATE || "").trim() || getKstDateString();
-  const uploadState = loadYoutubeUploadState();
-  if (isYoutubeUploadedDate(uploadState, postDate)) {
-    log(`YouTube Shorts already uploaded for ${postDate} (KST) — skipping duplicate upload.`);
+  const { workerUrl, adminSecret } = getWorkerConfig();
+  let uploadState = loadYoutubeUploadState();
+  let remoteUploaded = false;
+  if (!isYoutubeUploadedDate(uploadState, postDate)) {
+    const remote = await fetchYoutubeUploadedStatus(workerUrl, adminSecret, postDate);
+    remoteUploaded = remote?.uploaded === true;
+    if (remoteUploaded) uploadState = addYoutubeUploadedDate(uploadState, postDate);
+  }
+  if (shouldSkipYoutubeUpload(uploadState, postDate, remoteUploaded)) {
+    log(`YouTube Shorts already uploaded for ${postDate} (KST) — skipping duplicate upload (local/remote guard).`);
     return;
   }
   const mp4Path = path.resolve(process.cwd(), "generated-cards", `${postDate}.mp4`);
@@ -342,7 +383,6 @@ async function main() {
 
   log(`Uploading ${path.basename(mp4Path)} (${mp4Buffer.length} bytes, postDate=${postDate})`);
 
-  const { workerUrl, adminSecret } = getWorkerConfig();
   let instagram = null;
   if (workerUrl && adminSecret) {
     try {
@@ -372,7 +412,8 @@ async function main() {
   }
   log(`Shorts URL: https://youtube.com/shorts/${videoId}`);
   saveYoutubeUploadState(addYoutubeUploadedDate(uploadState, postDate));
-  log(`Recorded YouTube upload date (KST): ${postDate}`);
+  const remoteRecorded = await markYoutubeUploadedInWorker(workerUrl, adminSecret, postDate);
+  log(`Recorded YouTube upload date (KST): ${postDate} (worker=${remoteRecorded ? "ok" : "fallback"})`);
 
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `yt_video_id=${videoId}\n`);

@@ -253,6 +253,7 @@ check("G20. 업로드 성공 날짜 기록: 새 날짜 추가 + 중복 제거", 
   const next = yt.addYoutubeUploadedDate(ytUploadState, "2026-12-29");
   return next.uploaded_dates.includes("2026-12-28") && next.uploaded_dates.includes("2026-12-29") && !yt.isYoutubeUploadedDate(ytUploadState, "2026-12-29");
 })());
+check("G21. 중복 가드: 로컬 2026-12-28 스킵 · 2026-12-29 진행 · 원격 KV 기록 시 스킵", yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-28", false) && !yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-29", false) && yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-29", true));
 
 console.log(`\n===== RESULT: ${pass} PASS / ${fail} FAIL =====`);
 if (fail > 0) {
