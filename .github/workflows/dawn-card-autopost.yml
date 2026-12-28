@@ -1,9 +1,6 @@
 name: Dawn Postbox Instagram Card Autopost
 
 on:
-  schedule:
-    # UTC 13:20 = KST 22:20 (매일 1회 실행)
-    - cron: '20 13 * * *'
   workflow_dispatch:
 
 permissions:
