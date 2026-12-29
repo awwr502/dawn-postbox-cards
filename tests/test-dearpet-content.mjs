@@ -222,9 +222,11 @@ check("G1. 쇼츠 브랜드 상수 일치(머무는 편지·@dearpet.letter·/pe
 check("G2. 쇼츠 해시태그 5종 일치", JSON.stringify([...YB.hashtags]) === JSON.stringify(BRAND_HASHTAGS));
 check("G3. 쇼츠 링크 = /pet?utm_source=youtube", yt.DEARPET_SITE_URL === "https://pet.bericworks.com?utm_source=youtube", yt.DEARPET_SITE_URL);
 
+// YouTube 업로드 해시태그 금지 검증용 — 제목·설명에 '#태그' 형태가 하나도 없어야 한다.
+const HASHTAG_RE = /(?:^|\s)#[\p{L}\p{N}_]+/u;
 const metaNull = yt.buildVideoMetadata(null, "public");
-check("G4. 초안 없음 → 기본 머무는 편지 제목 (#Shorts)", /#Shorts$/.test(metaNull.snippet.title) && metaNull.snippet.title.length <= 100 && metaNull.snippet.title.includes("먼저 떠나간 아이"), metaNull.snippet.title);
-check("G5. 초안 없음 설명: 기본 캡션(간식 장면) + 해시태그 5종 + 머무는 편지 푸터 + 추적 링크", metaNull.snippet.description.includes("간식 하나 더 줄걸") && metaNull.snippet.description.includes(BRAND_HASHTAGS.join(" ")) && metaNull.snippet.description.includes("머무는 편지 (@dearpet.letter)") && metaNull.snippet.description.includes("https://pet.bericworks.com?utm_source=youtube"));
+check("G4. 초안 없음 → 기본 머무는 편지 제목 (해시태그 없음)", !HASHTAG_RE.test(metaNull.snippet.title) && metaNull.snippet.title === "먼저 떠나간 아이에게, 다 못 전한 말이 있으면" && metaNull.snippet.title.length <= 100, metaNull.snippet.title);
+check("G5. 초안 없음 설명: 기본 캡션(간식 장면) + 머무는 편지 푸터 + 추적 링크 · 해시태그 0개", metaNull.snippet.description.includes("간식 하나 더 줄걸") && !HASHTAG_RE.test(metaNull.snippet.description) && metaNull.snippet.description.includes("머무는 편지 (@dearpet.letter)") && metaNull.snippet.description.includes("https://pet.bericworks.com?utm_source=youtube"));
 check("G6. 쇼츠 설명·태그에 옛 새벽우체통/타로 없음", !/새벽우체통|새벽감성|마음타로|위로 편지 \+ 마음 타로|새벽우체통 ·/.test(metaNull.snippet.description + " " + metaNull.snippet.tags.join(" ")) && !metaNull.snippet.tags.some((t) => /새벽|타로/.test(t)));
 check("G7. 쇼츠 태그: 머무는편지·반려견추모·반려묘추모 포함 + Shorts", ["Shorts", "머무는편지", "반려견추모", "반려묘추모"].every((t) => metaNull.snippet.tags.includes(t)), JSON.stringify(metaNull.snippet.tags));
 check("G8. 설명 길이 5000자 이하", Array.from(metaNull.snippet.description).length <= 5000);
@@ -232,14 +234,14 @@ check("G8. 설명 길이 5000자 이하", Array.from(metaNull.snippet.descriptio
 // buildVideoMetadata(instagram, privacyStatus) 는 draft.instagram 객체를 받는다 (main() 과 동일).
 const petIg = { card_line: "산책 가던 시간만 되면 아직도 현관 쪽을 보게 돼요", caption: "산책 가던 시간만 되면 아직도 현관 쪽을 보게 되는 날이 있어요.\n그게 이상한 게 아니라 오래 사랑했다는 뜻이에요.\n오늘은 우리 아이 생각이 유난히 많이 나는 날이었나요?", hashtags: ["#머무는편지", "#먼저떠나간아이", "#펫로스위로", "#반려견추모", "#반려묘추모"] };
 const metaPet = yt.buildVideoMetadata(petIg, "public");
-check("G9. 반려동물 초안 제목 = card_line + #Shorts", metaPet.snippet.title === "산책 가던 시간만 되면 아직도 현관 쪽을 보게 돼요 #Shorts", metaPet.snippet.title);
+check("G9. 반려동물 초안 제목 = card_line (해시태그 없음)", metaPet.snippet.title === "산책 가던 시간만 되면 아직도 현관 쪽을 보게 돼요" && !HASHTAG_RE.test(metaPet.snippet.title), metaPet.snippet.title);
 check("G10. 반려동물 초안 캡션 그대로 사용", metaPet.snippet.description.startsWith(petIg.caption));
 
 const oldIg = { card_line: "마음이 조용해지는 밤, 잠시 쉬어가도 괜찮아요", caption: "오늘 하루도 애쓰셨어요. 밤에는 조금 내려놓아도 괜찮아요.", hashtags: ["#새벽우체통", "#새벽감성", "#공감글"] };
 const metaOld = yt.buildVideoMetadata(oldIg, "public");
 check("G11. 옛 일반 초안(오늘 캐시 등) → 제목·캡션 모두 머무는 편지 기본값으로 대체", !metaOld.snippet.title.includes("마음이 조용해지는 밤") && metaOld.snippet.title.includes("먼저 떠나간 아이에게") && !metaOld.snippet.description.includes("오늘 하루도 애쓰셨어요"));
-check("G12. 옛 일반 초안 해시태그 → 브랜드 5종 고정", metaOld.snippet.description.includes(BRAND_HASHTAGS.join(" ")) && !metaOld.snippet.description.includes("#새벽우체통"));
-check("G13. resolveDearpetHashtags: 옛 태그·무관 태그 무시하고 5종", JSON.stringify(yt.resolveDearpetHashtags(["#새벽우체통", "#반려동물추모", "#일상"])) === JSON.stringify(BRAND_HASHTAGS), JSON.stringify(yt.resolveDearpetHashtags(["#새벽우체통", "#반려동물추모", "#일상"])));
+check("G12. 옛 일반 초안이어도 설명에는 해시태그 0개", !HASHTAG_RE.test(metaOld.snippet.description) && !metaOld.snippet.description.includes("#새벽우체통"));
+check("G13. 초안 hashtags 5종을 줘도 설명에 해시태그 미부착", !HASHTAG_RE.test(metaPet.snippet.description) && !metaPet.snippet.description.includes(BRAND_HASHTAGS[0]) && !HASHTAG_RE.test(metaOld.snippet.description));
 check("G14. 초자연적 초안 거절", yt.buildVideoMetadata({ card_line: "하늘나라에서 아이가 보낸 답장", caption: "하늘나라에서 아이가 말하고 있어요. 지켜보고 있대요.", hashtags: [] }, "public").snippet.title.includes("먼저 떠나간 아이에게"));
 check("G15. 쇼츠 기본 문구 자체도 반려동물 전용·금지어 없음", (() => {
   const d = metaNull.snippet.description;
@@ -256,6 +258,7 @@ check("G20. 업로드 성공 날짜 기록: 새 날짜 추가 + 중복 제거", 
   return next.uploaded_dates.includes("2026-12-28") && next.uploaded_dates.includes("2026-12-29") && !yt.isYoutubeUploadedDate(ytUploadState, "2026-12-29");
 })());
 check("G21. 중복 가드: 로컬 2026-12-28 스킵 · 2026-12-29 진행 · 원격 KV 기록 시 스킵", yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-28", false) && !yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-29", false) && yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-29", true));
+check("G22. 유튜브 메타데이터 제목·설명 전체 해시태그 0개 (#Shorts·브랜드 5종 포함)", [metaNull, metaPet, metaOld].every((m) => !HASHTAG_RE.test(m.snippet.title) && !HASHTAG_RE.test(m.snippet.description)) && !metaNull.snippet.description.includes("#Shorts") && !metaPet.snippet.description.includes("#Shorts"));
 
 console.log(`\n===== RESULT: ${pass} PASS / ${fail} FAIL =====`);
 if (fail > 0) {

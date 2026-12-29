@@ -50,7 +50,6 @@ function isDearpetCopy(text) {
 
 const DEFAULT_PRIVACY_STATUS = "public";
 const ALLOWED_PRIVACY_STATUS = ["public", "private", "unlisted"];
-const SHORTS_TITLE_SUFFIX = " #Shorts";
 const MAX_TITLE_LENGTH = 100;
 const MAX_HOOK_LENGTH = 85;
 const MAX_DESCRIPTION_LENGTH = 5000;
@@ -149,22 +148,13 @@ async function markYoutubeUploadedInWorker(workerUrl, adminSecret, postDate) {
   }
 }
 const YOUTUBE_TAGS = ["Shorts", "머무는편지", "먼저떠나간아이", "펫로스", "펫로스위로", "반려견추모", "반려묘추모", "반려동물추모"];
+// YouTube 업로드에는 해시태그를 붙이지 않는다. (2026-12-29 사용자 지시: 유튜브 자동화에 해시태그 금지)
+// 설명 푸터에는 브랜드 한 줄과 추적 링크만 넣는다.
 const DESCRIPTION_FOOTER = [
   "🐾 먼저 떠나간 아이에게, 다 못 전한 말이 있다면",
   "머무는 편지 (@dearpet.letter) · 반려동물 추모 위로 편지",
-  DEARPET_SITE_URL,
-  "#Shorts #머무는편지 #먼저떠나간아이 #펫로스위로 #반려견추모 #반려묘추모"
+  DEARPET_SITE_URL
 ].join("\n");
-
-// 해시태그는 머무는 편지 브랜드 5종을 항상 앞에 두고, 반려동물 관련 태그만 보충한다.
-export function resolveDearpetHashtags(input) {
-  const extra = (Array.isArray(input) ? input : [])
-    .map((tag) => String(tag || "").trim().replace(/\s+/g, ""))
-    .filter((tag) => tag.startsWith("#") && tag.length > 1)
-    .filter((tag) => !DEARPET_BRAND.hashtags.includes(tag))
-    .filter((tag) => /^#(반려|펫로스|추모|강아지|고양이|댕댕|냥|멍|그리움|머무는|먼저떠나간|보고싶|추억)/.test(tag));
-  return [...DEARPET_BRAND.hashtags, ...extra].slice(0, 5);
-}
 
 
 function log(message) {
@@ -261,20 +251,17 @@ export function buildTitle(instagram) {
     (isDearpetCopy(captionHook) ? captionHook : "") ||
     DEFAULT_HOOK;
 
-  const title = `${hook}${SHORTS_TITLE_SUFFIX}`;
+  // 제목에 #Shorts 같은 해시태그를 붙이지 않는다. (쇼츠 분류는 세로 영상·길이로 자동 판별)
+  const title = hook;
   return Array.from(title).slice(0, MAX_TITLE_LENGTH).join("").trim();
 }
 
 export function buildDescription(instagram) {
   const rawCaption = stripForYouTube(String(instagram?.caption || "").trim());
   const caption = appendEngagementCta(isDearpetCopy(rawCaption) ? rawCaption : DEFAULT_CAPTION);
-  const hashtagLine = resolveDearpetHashtags(instagram?.hashtags).join(" ");
 
-  const blocks = [caption];
-  if (hashtagLine) {
-    blocks.push(hashtagLine);
-  }
-  blocks.push(DESCRIPTION_FOOTER);
+  // 본문 캡션 + 브랜드 푸터만. instagram.hashtags 등 자동 해시태그 줄은 넣지 않는다.
+  const blocks = [caption, DESCRIPTION_FOOTER];
 
   const description = blocks.join("\n\n");
   const chars = Array.from(description);
