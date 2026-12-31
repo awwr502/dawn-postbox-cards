@@ -259,6 +259,16 @@ check("G20. 업로드 성공 날짜 기록: 새 날짜 추가 + 중복 제거", 
 })());
 check("G21. 중복 가드: 로컬 2026-12-28 스킵 · 2026-12-29 진행 · 원격 KV 기록 시 스킵", yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-28", false) && !yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-29", false) && yt.shouldSkipYoutubeUpload(ytUploadState, "2026-12-29", true));
 check("G22. 유튜브 메타데이터 제목·설명 전체 해시태그 0개 (#Shorts·브랜드 5종 포함)", [metaNull, metaPet, metaOld].every((m) => !HASHTAG_RE.test(m.snippet.title) && !HASHTAG_RE.test(m.snippet.description)) && !metaNull.snippet.description.includes("#Shorts") && !metaPet.snippet.description.includes("#Shorts"));
+check("G23. 쇼츠 설명은 사이트 링크 한 줄로 끝나고 pet.bericworks.com은 정확히 1회", [metaNull, metaPet, metaOld].every((m) => {
+  const d = m.snippet.description;
+  return d.endsWith(yt.DEARPET_SITE_URL) && (d.match(/pet\.bericworks\.com/g) || []).length === 1 && Array.from(d).length <= 5000;
+}));
+check("G24. 링크 없을 때만 설명 끝에 '머무는 편지 · 링크' 한 줄 추가(중복 방지·'무료' 없음)", (() => {
+  const noLink = "본문만 있어요";
+  const withLink = yt.ensureDescriptionSiteLink(noLink);
+  const already = yt.ensureDescriptionSiteLink(`본문\n${yt.DEARPET_SITE_URL}`);
+  return withLink === `${noLink}\n${yt.DESCRIPTION_SITE_LINK_LINE}` && yt.DESCRIPTION_SITE_LINK_LINE === `머무는 편지 · ${yt.DEARPET_SITE_URL}` && !/무료/.test(yt.DESCRIPTION_SITE_LINK_LINE) && already === `본문\n${yt.DEARPET_SITE_URL}` && yt.ensureDescriptionSiteLink("") === yt.DESCRIPTION_SITE_LINK_LINE;
+})());
 
 console.log(`\n===== RESULT: ${pass} PASS / ${fail} FAIL =====`);
 if (fail > 0) {

@@ -156,6 +156,15 @@ const DESCRIPTION_FOOTER = [
   DEARPET_SITE_URL
 ].join("\n");
 
+// 설명 끝에 사이트 링크가 없을 때만 붙이는 한 줄(중복 방지). 푸터에 이미 링크가 있으면 그대로 둔다.
+export const DESCRIPTION_SITE_LINK_LINE = `머무는 편지 · ${DEARPET_SITE_URL}`;
+export function ensureDescriptionSiteLink(description) {
+  const base = String(description ?? "").trimEnd();
+  if (base.includes("pet.bericworks.com")) return base;
+  if (!base) return DESCRIPTION_SITE_LINK_LINE;
+  return `${base}\n${DESCRIPTION_SITE_LINK_LINE}`;
+}
+
 
 function log(message) {
   console.log(`[youtube-shorts] ${message}`);
@@ -263,7 +272,8 @@ export function buildDescription(instagram) {
   // 본문 캡션 + 브랜드 푸터만. instagram.hashtags 등 자동 해시태그 줄은 넣지 않는다.
   const blocks = [caption, DESCRIPTION_FOOTER];
 
-  const description = blocks.join("\n\n");
+  // 설명 끝에는 사이트 링크가 항상 있어야 한다(이미 있으면 중복으로 붙이지 않는다).
+  const description = ensureDescriptionSiteLink(blocks.join("\n\n"));
   const chars = Array.from(description);
   return chars.length > MAX_DESCRIPTION_LENGTH
     ? chars.slice(0, MAX_DESCRIPTION_LENGTH).join("")
