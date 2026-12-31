@@ -1073,7 +1073,35 @@ export function buildReelsMp4({ bgPngPath, linePngPaths, ctaPngPath, mp3Path, mp
   });
 }
 
+// 2026-12-31 — 승인된 릴스(.mp4 URL) 오버라이드 파일 ig-ops/<YYYY-MM-DD>/shorts-override.json 이 있으면
+// 그날은 카드 렌더(render)와 인스타 게시(publish)를 건너뛰고, 뒤의 쇼츠 업로드 단계만 승인된 영상으로 돈다.
+// (GitHub App 이 .github/workflows 를 직접 수정할 수 없어 workflow_dispatch 입력 없이도 동작하게 하는 경로)
+export function shortsOverrideFilePath(postDate, baseDir = process.cwd()) {
+  return path.resolve(baseDir, "ig-ops", String(postDate || "").trim(), "shorts-override.json");
+}
+
+export function hasShortsOverride(postDate, baseDir = process.cwd()) {
+  try {
+    return fs.existsSync(shortsOverrideFilePath(postDate, baseDir));
+  } catch {
+    return false;
+  }
+}
+
+function kstDateToday() {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 async function runRenderMode() {
+  const overrideDate = kstDateToday();
+  if (hasShortsOverride(overrideDate)) {
+    console.log(`shorts-override.json 있음(${overrideDate}) — 카드 렌더를 건너뛰고 승인된 릴스 영상으로 쇼츠만 업로드합니다.`);
+    if (process.env.GITHUB_OUTPUT) {
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, `post_date=${overrideDate}\n`);
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, `media_type=REELS\n`);
+    }
+    return;
+  }
   const { workerUrl, adminSecret } = getWorkerConfig();
   const { postDate, draft } = await fetchDailyDraft(workerUrl, adminSecret);
   const ig = draft.instagram;
@@ -1271,6 +1299,11 @@ async function runPublishMode() {
   const repo = String(process.env.GITHUB_REPOSITORY || "").trim();
   const branch = String(process.env.GITHUB_REF_NAME || "main").trim();
   const postDate = String(process.env.POST_DATE || "").trim();
+
+  if (hasShortsOverride(postDate || kstDateToday())) {
+    console.log(`shorts-override.json 있음(${postDate}) — 승인된 릴스로 이미 수동 게시했으므로 인스타 게시 단계를 건너뜁니다(중복 게시 방지).`);
+    return;
+  }
 
   if (!repo || !postDate) {
     throw new Error("GITHUB_REPOSITORY 또는 POST_DATE 환경변수가 비어 있습니다.");

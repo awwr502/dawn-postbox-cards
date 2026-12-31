@@ -280,11 +280,68 @@ export function buildDescription(instagram) {
     : description;
 }
 
-export function buildVideoMetadata(instagram, privacyStatus) {
+// ---- 승인된 같은 영상(.mp4 URL) · 검수 제목/본문 오버라이드 (2026-12-31) ----
+// ① workflow_dispatch 입력(VIDEO_URL · OVERRIDE_TITLE · OVERRIDE_CAPTION)이 있으면 그 값을,
+// ② 없으면 저장소의 승인 파일 ig-ops/<YYYY-MM-DD>/shorts-override.json 을 읽는다.
+//    (GitHub App 이 .github/workflows 를 직접 수정할 수 없어, 입력 없이 dispatch 해도 오늘 승인분을 쓸 수 있게 하는 경로)
+// 오버라이드가 있으면 card.html 렌더 대신 그 릴스 mp4 를 그대로 올리고,
+// flash-lite /admin/dry-run 초안 대신 검수 완료 제목·본문을 쓴다. 없으면 기존 동작 그대로.
+export function shortsOverridePath(postDate, baseDir = process.cwd()) {
+  return path.join(baseDir, "ig-ops", String(postDate || "").trim(), "shorts-override.json");
+}
+
+export function loadShortsOverride(postDate, baseDir = process.cwd()) {
+  try {
+    const file = shortsOverridePath(postDate, baseDir);
+    if (!fs.existsSync(file)) return null;
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    const pick = (v) => (typeof v === "string" ? v.trim() : "");
+    const override = {
+      videoUrl: pick(parsed?.video_url ?? parsed?.videoUrl),
+      title: pick(parsed?.title ?? parsed?.override_title),
+      caption: pick(parsed?.caption ?? parsed?.override_caption)
+    };
+    if (!override.videoUrl && !override.title && !override.caption) return null;
+    return override;
+  } catch {
+    return null;
+  }
+}
+
+export function getUploadOverrides(env = process.env, postDate = "", baseDir = process.cwd()) {
+  const pick = (key) => String(env?.[key] ?? "").trim();
+  const fromFile = postDate ? loadShortsOverride(postDate, baseDir) : null;
+  return {
+    videoUrl: pick("VIDEO_URL") || fromFile?.videoUrl || "",
+    title: pick("OVERRIDE_TITLE") || fromFile?.title || "",
+    caption: pick("OVERRIDE_CAPTION") || fromFile?.caption || ""
+  };
+}
+
+export function buildOverrideTitle(title) {
+  return sanitizeSingleLine(title, MAX_TITLE_LENGTH);
+}
+
+export function buildOverrideDescription(caption) {
+  const body = stripForYouTube(String(caption ?? "").trim());
+  const blocks = body ? [body, DESCRIPTION_FOOTER] : [DESCRIPTION_FOOTER];
+  // 설명 끝에는 사이트 링크가 항상 있어야 한다(이미 있으면 중복으로 붙이지 않는다).
+  const description = ensureDescriptionSiteLink(blocks.join("\n\n"));
+  const chars = Array.from(description);
+  return chars.length > MAX_DESCRIPTION_LENGTH
+    ? chars.slice(0, MAX_DESCRIPTION_LENGTH).join("")
+    : description;
+}
+
+export function buildVideoMetadata(instagram, privacyStatus, overrides = null) {
+  const overrideTitle = String(overrides?.title ?? "").trim();
+  const overrideCaption = String(overrides?.caption ?? "").trim();
+  const title = (overrideTitle ? buildOverrideTitle(overrideTitle) : "") || buildTitle(instagram);
+  const description = overrideCaption ? buildOverrideDescription(overrideCaption) : buildDescription(instagram);
   return {
     snippet: {
-      title: buildTitle(instagram),
-      description: buildDescription(instagram),
+      title,
+      description,
       tags: YOUTUBE_TAGS,
       categoryId: "22"
     },
@@ -337,6 +394,18 @@ async function uploadWithResumableSession({ accessToken, metadata, mp4Buffer }) 
   return result;
 }
 
+async function downloadVideo(videoUrl) {
+  const resp = await fetch(videoUrl, { redirect: "follow" });
+  if (!resp.ok) {
+    throw new Error(`영상 다운로드 실패 (${resp.status}): ${videoUrl}`);
+  }
+  const buffer = Buffer.from(await resp.arrayBuffer());
+  if (buffer.length === 0) {
+    throw new Error(`내려받은 영상이 비어 있습니다: ${videoUrl}`);
+  }
+  return buffer;
+}
+
 async function main() {
   const credentials = getYouTubeCredentials();
   const missingSecrets = Object.entries({
@@ -354,6 +423,8 @@ async function main() {
 
   const postDate = String(process.env.POST_DATE || "").trim() || getKstDateString();
   const { workerUrl, adminSecret } = getWorkerConfig();
+  const { videoUrl, title: overrideTitle, caption: overrideCaption } = getUploadOverrides(process.env, postDate);
+  const hasOverrides = Boolean(overrideTitle || overrideCaption);
   let uploadState = loadYoutubeUploadState();
   let remoteUploaded = false;
   if (!isYoutubeUploadedDate(uploadState, postDate)) {
@@ -365,23 +436,37 @@ async function main() {
     log(`YouTube Shorts already uploaded for ${postDate} (KST) — skipping duplicate upload (local/remote guard).`);
     return;
   }
-  const mp4Path = path.resolve(process.cwd(), "generated-cards", `${postDate}.mp4`);
+  let mp4Buffer;
+  if (videoUrl) {
+    // 승인된 릴스 영상(.mp4 공개 URL)을 그대로 내려받아 올린다 — card.html 렌더 생략.
+    log(`승인된 영상을 내려받습니다: ${videoUrl}`);
+    mp4Buffer = await downloadVideo(videoUrl);
+    log(`Downloaded ${mp4Buffer.length} bytes (postDate=${postDate})`);
+  } else {
+    const mp4Path = path.resolve(process.cwd(), "generated-cards", `${postDate}.mp4`);
 
-  if (!fs.existsSync(mp4Path)) {
-    log(`업로드할 MP4가 없어 건너뜁니다: ${mp4Path}`);
-    return;
+    if (!fs.existsSync(mp4Path)) {
+      log(`업로드할 MP4가 없어 건너뜁니다: ${mp4Path}`);
+      return;
+    }
+
+    mp4Buffer = fs.readFileSync(mp4Path);
+    if (mp4Buffer.length === 0) {
+      log(`MP4 파일이 비어 있어 건너뜁니다: ${mp4Path}`);
+      return;
+    }
+
+    log(`Uploading ${path.basename(mp4Path)} (${mp4Buffer.length} bytes, postDate=${postDate})`);
   }
-
-  const mp4Buffer = fs.readFileSync(mp4Path);
   if (mp4Buffer.length === 0) {
-    log(`MP4 파일이 비어 있어 건너뜁니다: ${mp4Path}`);
+    log("MP4 버퍼가 비어 있어 건너뜁니다.");
     return;
   }
-
-  log(`Uploading ${path.basename(mp4Path)} (${mp4Buffer.length} bytes, postDate=${postDate})`);
 
   let instagram = null;
-  if (workerUrl && adminSecret) {
+  if (hasOverrides) {
+    log("승인된 제목·본문 오버라이드를 사용합니다(일일 dry-run 초안 조회 생략).");
+  } else if (workerUrl && adminSecret) {
     try {
       const { draft } = await fetchDailyDraft(workerUrl, adminSecret);
       instagram = draft.instagram;
@@ -394,7 +479,7 @@ async function main() {
   }
 
   const privacyStatus = getPrivacyStatus();
-  const metadata = buildVideoMetadata(instagram, privacyStatus);
+  const metadata = buildVideoMetadata(instagram, privacyStatus, hasOverrides ? { title: overrideTitle, caption: overrideCaption } : null);
   log(`Title: ${metadata.snippet.title}`);
 
   const accessToken = await getAccessToken(credentials);

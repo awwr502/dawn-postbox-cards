@@ -270,6 +270,43 @@ check("G24. 링크 없을 때만 설명 끝에 '머무는 편지 · 링크' 한 
   return withLink === `${noLink}\n${yt.DESCRIPTION_SITE_LINK_LINE}` && yt.DESCRIPTION_SITE_LINK_LINE === `머무는 편지 · ${yt.DEARPET_SITE_URL}` && !/무료/.test(yt.DESCRIPTION_SITE_LINK_LINE) && already === `본문\n${yt.DEARPET_SITE_URL}` && yt.ensureDescriptionSiteLink("") === yt.DESCRIPTION_SITE_LINK_LINE;
 })());
 
+// ============================================================================
+// G-OVERRIDE. 승인된 같은 영상(.mp4 URL) · 검수 제목/본문 오버라이드 (2026-12-31)
+// ============================================================================
+console.log("\n=== G-OVERRIDE. 승인된 제목·본문·영상 URL ===");
+const approvedTitle = "머무는 자리 안은 이렇게 꾸려져 있어요";
+const approvedCaption = "머무는 자리는\n4자리 암호로 여는\n비공개 추모 공간이에요.\n\n안에는 아이 사진을 담은 액자와\n화병, 촛불, 명패가\n월넛 선반 위에 놓여 있고,\n잔잔한 피아노 소리가\n배경으로 흐릅니다.\n\n아무도 모르는 곳에서\n조용히 머물고 싶은 날,\n언제든 찾아올 수 있는\n그런 자리로 만들었어요.";
+const metaOverride = yt.buildVideoMetadata(null, "public", { title: approvedTitle, caption: approvedCaption });
+check("G25. 오버라이드 제목: 반려동물 단서 필터 없이 검수 제목 그대로(해시태그 없음 · 100자 이하)", metaOverride.snippet.title === approvedTitle && !HASHTAG_RE.test(metaOverride.snippet.title) && Array.from(metaOverride.snippet.title).length <= 100, metaOverride.snippet.title);
+check("G26. 오버라이드 설명: 검수 본문 그대로 시작 + 머무는 편지 푸터 + 링크 정확히 1회(해시태그 0개)", metaOverride.snippet.description.startsWith(approvedCaption) && metaOverride.snippet.description.includes("머무는 편지 (@dearpet.letter)") && (metaOverride.snippet.description.match(/pet\.bericworks\.com/g) || []).length === 1 && metaOverride.snippet.description.endsWith(yt.DEARPET_SITE_URL) && !HASHTAG_RE.test(metaOverride.snippet.description) && Array.from(metaOverride.snippet.description).length <= 5000, metaOverride.snippet.description);
+check("G27. 오버라이드가 비면 기존 dry-run 경로 그대로(제목·설명 불변)", (() => {
+  const m = yt.buildVideoMetadata(petIg, "public", { title: "", caption: "" });
+  return m.snippet.title === metaPet.snippet.title && m.snippet.description === metaPet.snippet.description;
+})());
+check("G28. 오버라이드 제목만 있고 본문이 없으면 제목만 교체 · 설명은 기존 규칙", (() => {
+  const m = yt.buildVideoMetadata(null, "public", { title: approvedTitle, caption: "" });
+  return m.snippet.title === approvedTitle && m.snippet.description === metaNull.snippet.description;
+})());
+check("G29. getUploadOverrides: VIDEO_URL·OVERRIDE_TITLE·OVERRIDE_CAPTION 앞뒤 공백 제거 · 없으면 빈값", (() => {
+  const o = yt.getUploadOverrides({ VIDEO_URL: " https://example.com/a.mp4 ", OVERRIDE_TITLE: " 제목 ", OVERRIDE_CAPTION: " 본문 " });
+  const e = yt.getUploadOverrides({});
+  return o.videoUrl === "https://example.com/a.mp4" && o.title === "제목" && o.caption === "본문" && e.videoUrl === "" && e.title === "" && e.caption === "";
+})());
+check("G30. 오버라이드 설명도 <, > 제거 · '무료' 없음 · 링크 1회", (() => {
+  const m = yt.buildVideoMetadata(null, "public", { title: "제목", caption: "<b>본문</b>" });
+  return !/[<>]/.test(m.snippet.description) && !/무료/.test(m.snippet.description) && m.snippet.description.startsWith("b본문/b") && (m.snippet.description.match(/pet\.bericworks\.com/g) || []).length === 1;
+})());
+check("G31. 승인 파일 ig-ops/2026-12-31/shorts-override.json: 오늘 릴스 영상 URL·검수 제목·본문 로드", (() => {
+  const o = yt.loadShortsOverride("2026-12-31", ROOT);
+  return Boolean(o) && o.videoUrl === "https://raw.githubusercontent.com/awwr502/dawn-postbox-cards/main/ig-ops/2026-12-31/reels.mp4" && o.title === approvedTitle && o.caption === approvedCaption;
+})());
+check("G32. getUploadOverrides: 입력 없으면 오늘 승인 파일 값 • 환경변수가 있으면 환경변수 우선", (() => {
+  const fromFile = yt.getUploadOverrides({}, "2026-12-31", ROOT);
+  const envWin = yt.getUploadOverrides({ VIDEO_URL: "https://example.com/x.mp4", OVERRIDE_TITLE: "새 제목" }, "2026-12-31", ROOT);
+  return fromFile.videoUrl === "https://raw.githubusercontent.com/awwr502/dawn-postbox-cards/main/ig-ops/2026-12-31/reels.mp4" && fromFile.title === approvedTitle && fromFile.caption === approvedCaption && envWin.videoUrl === "https://example.com/x.mp4" && envWin.title === "새 제목" && envWin.caption === approvedCaption;
+})());
+check("G33. hasShortsOverride: 2026-12-31 만 true · 다른 날은 false · 승인 파일 경로 ig-ops/<date>/shorts-override.json", render.hasShortsOverride("2026-12-31", ROOT) === true && render.hasShortsOverride("2026-12-30", ROOT) === false && render.shortsOverrideFilePath("2026-12-31", ROOT) === path.join(ROOT, "ig-ops/2026-12-31/shorts-override.json"));
+
 console.log(`\n===== RESULT: ${pass} PASS / ${fail} FAIL =====`);
 if (fail > 0) {
   console.log("FAILED:", fails.join(" | "));
